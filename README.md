@@ -1,28 +1,26 @@
 # bunker
 
-Minimal open source web edition of Bunker.
+minimal web edition of bunker.
 
 ## stack
 
-- backend: fastapi, pydantic, uvicorn, uvloop
-- frontend: vue 3, typescript, vite, tailwindcss
-- runtime: docker compose
+- api: fastapi
+- web: vue 3, tailwind
+- ops: docker, nginx (alpine-slim)
 
 ## run
 
 ```sh
-docker compose up --build
+docker compose up -d
 ```
 
-- frontend: http://localhost:5173
-- backend: http://localhost:8000
+- web: http://localhost:80
+- api: http://localhost:8000
 - health: http://localhost:8000/api/health
 
 ## api
 
 `POST /api/create_room`
-
-Response:
 
 ```json
 {"room_code":"AX8B7"}
@@ -32,23 +30,15 @@ Response:
 
 `GET /ws`
 
-First client message:
-
+client:
 ```json
 {"action":"join_room","room_code":"AX8B7","name":"alice"}
+{"action":"start_game"}
+{"action":"reveal_stat","stat_name":"phobia"}
 ```
 
-Server events:
-
+server:
 ```json
 {"event":"joined","payload":{"player_id":"abc12345","room_code":"AX8B7"}}
 {"event":"room_state_update","payload":{"room_code":"AX8B7","status":"lobby","players":[]}}
-{"event":"error","message":"Room not found"}
-```
-
-Client actions after join:
-
-```json
-{"action":"start_game"}
-{"action":"reveal_stat","stat_name":"phobia"}
 ```

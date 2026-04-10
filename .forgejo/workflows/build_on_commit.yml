@@ -26,13 +26,24 @@ jobs:
         id: date
         run: echo "date=$(date +'%Y-%m-%d')" >> $FORGEJO_OUTPUT
 
-      - name: Build and push
+      - name: Build and push Backend
         uses: docker/build-push-action@v5
         with:
-          context: .
+          context: ./backend
+          file: ./backend/Dockerfile
           push: true
           tags: |
-            git.trashlab.qzz.io/unins0/bunker:latest
-            git.trashlab.qzz.io/unins0/bunker:${{ steps.date.outputs.date }}
-            git.trashlab.qzz.io/unins0/bunker:${{ forgejo.sha }}
+            git.trashlab.qzz.io/unins0/bunker-backend:latest
+            git.trashlab.qzz.io/unins0/bunker-backend:${{ steps.date.outputs.date }}
+            git.trashlab.qzz.io/unins0/bunker-backend:${{ forgejo.sha }}
 
+      - name: Build and push Frontend
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: true
+          tags: |
+            git.trashlab.qzz.io/unins0/bunker-frontend:latest
+            git.trashlab.qzz.io/unins0/bunker-frontend:${{ steps.date.outputs.date }}
+            git.trashlab.qzz.io/unins0/bunker-frontend:${{ github.sha }}
