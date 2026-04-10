@@ -23,7 +23,7 @@ RUN echo $'server {\n\
         proxy_set_header Host $host;\n\
         proxy_set_header X-Real-IP $remote_addr;\n\
     }\n\
-    location /ws/ {\n\
+    location /ws {\n\
         proxy_pass http://backend:8000;\n\
         proxy_http_version 1.1;\n\
         proxy_set_header Upgrade $http_upgrade;\n\
