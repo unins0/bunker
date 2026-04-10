@@ -32,9 +32,9 @@ const selfPlayerId = ref("");
 
 const pageProtocol = window.location.protocol;
 const pageHostname = window.location.hostname;
-const apiBaseUrl = `${pageProtocol}//${pageHostname}:8000`;
+const apiBaseUrl = `${pageProtocol}//${pageHostname}`;
 const wsProtocol = pageProtocol === "https:" ? "wss:" : "ws:";
-const wsUrl = `${wsProtocol}//${pageHostname}:8000/ws`;
+const wsUrl = `${wsProtocol}//${pageHostname}/ws`;
 
 async function createRoom() {
   loading.value = true;
