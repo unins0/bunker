@@ -5,7 +5,7 @@ import string
 import uuid
 from typing import Dict
 
-from app.models import GameRoom, PublicPlayer
+from .models import GameRoom, PublicPlayer
 
 
 ROOM_CODE_LENGTH = 5
@@ -28,11 +28,11 @@ class RoomManager:
     def add_player(self, room_code: str, name: str) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            raise ValueError("Room not found")
 
         clean_name = name.strip()
         if not clean_name:
-            raise ValueError("Имя игрока не может быть пустым")
+            raise ValueError("Player name cannot be empty")
 
         player = PublicPlayer(
             id=uuid.uuid4().hex[:8],

@@ -1,9 +1,9 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.models import CreateRoomResponse
-from app.room_manager import RoomManager
-from app.websocket_manager import WebSocketManager
+from .models import CreateRoomResponse
+from .room_manager import RoomManager
+from .websocket_manager import WebSocketManager
 
 
 app = FastAPI(title="Bunker API", version="0.1.0")
@@ -39,7 +39,7 @@ async def game_socket(websocket: WebSocket) -> None:
 
         join_message = await websocket.receive_json()
         if join_message.get("action") != "join_room":
-            await websocket.send_json({"event": "error", "message": "Сначала нужно join_room"})
+            await websocket.send_json({"event": "error", "message": "join_room action is required first"})
             await websocket.close()
             return
 
@@ -47,7 +47,7 @@ async def game_socket(websocket: WebSocket) -> None:
         name = str(join_message.get("name", ""))
         room = room_manager.get_room(join_room_code)
         if room is None:
-            await websocket.send_json({"event": "error", "message": "Комната не найдена"})
+            await websocket.send_json({"event": "error", "message": "Room not found"})
             await websocket.close()
             return
 
