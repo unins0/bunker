@@ -18,10 +18,10 @@ class RoomManager:
     def __init__(self) -> None:
         self.rooms: Dict[str, GameRoom] = {}
         data_dir = Path(__file__).resolve().parent.parent / "data"
-        self.professions = self._load_data(data_dir / "professions.json")
-        self.phobias = self._load_data(data_dir / "phobias.json")
-        self.items = self._load_data(data_dir / "items.json")
-        self.health_facts = self._load_data(data_dir / "health.json")
+        self.professions = self._load_data(data_dir / "professions.json", ["Engineer", "Medic", "Mechanic", "Farmer"])
+        self.phobias = self._load_data(data_dir / "phobias.json", ["Claustrophobia", "Acrophobia", "Nyctophobia", "Arachnophobia"])
+        self.items = self._load_data(data_dir / "items.json", ["First aid kit", "Water purifier", "Radio", "Toolbox"])
+        self.health_facts = self._load_data(data_dir / "health.json", ["Perfect health", "Mild asthma", "Strong stamina", "Back pain"])
 
     def create_room(self) -> GameRoom:
         room_code = self._generate_unique_room_code()
@@ -135,11 +135,13 @@ class RoomManager:
         return payload
 
     @staticmethod
-    def _load_data(path: Path) -> list[str]:
+    def _load_data(path: Path, fallback: list[str]) -> list[str]:
+        if not path.exists():
+            return fallback
         with path.open("r", encoding="utf-8") as file:
             data = json.load(file)
-        if not isinstance(data, list):
-            raise ValueError(f"Invalid data file format: {path}")
+        if not isinstance(data, list) or len(data) == 0:
+            return fallback
         return [str(item) for item in data]
 
     def _generate_unique_room_code(self) -> str:
