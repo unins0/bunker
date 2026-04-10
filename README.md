@@ -45,3 +45,10 @@ Server events:
 {"event":"room_state_update","payload":{"room_code":"AX8B7","status":"lobby","players":[]}}
 {"event":"error","message":"Room not found"}
 ```
+
+Client actions after join:
+
+```json
+{"action":"start_game"}
+{"action":"reveal_stat","stat_name":"phobia"}
+```

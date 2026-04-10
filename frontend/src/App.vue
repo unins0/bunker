@@ -5,6 +5,13 @@ type PublicPlayer = {
   id: string;
   name: string;
   is_host: boolean;
+  revealed_stats: Array<"profession" | "phobia" | "item" | "health">;
+  stats: {
+    profession: string | null;
+    phobia: string | null;
+    item: string | null;
+    health: string | null;
+  } | null;
 };
 
 type GameRoom = {
@@ -21,6 +28,7 @@ const error = ref("");
 const connected = ref(false);
 const currentRoom = ref<GameRoom | null>(null);
 const socket = ref<WebSocket | null>(null);
+const selfPlayerId = ref("");
 
 const pageProtocol = window.location.protocol;
 const pageHostname = window.location.hostname;
@@ -93,6 +101,7 @@ function joinByCode() {
 
     if (data.event === "joined") {
       connected.value = true;
+      selfPlayerId.value = data.payload.player_id;
       return;
     }
 
@@ -115,6 +124,24 @@ function disconnectFromRoom() {
   socket.value?.close();
   currentRoom.value = null;
   connected.value = false;
+  selfPlayerId.value = "";
+}
+
+function startGame() {
+  socket.value?.send(JSON.stringify({ action: "start_game" }));
+}
+
+function revealStat(statName: "profession" | "phobia" | "item" | "health") {
+  socket.value?.send(
+    JSON.stringify({
+      action: "reveal_stat",
+      stat_name: statName,
+    }),
+  );
+}
+
+function getMe() {
+  return currentRoom.value?.players.find((player) => player.id === selfPlayerId.value) ?? null;
 }
 </script>
 
@@ -186,6 +213,41 @@ function disconnectFromRoom() {
               </span>
             </li>
           </ul>
+        </div>
+
+        <button
+          v-if="currentRoom?.status === 'lobby' && getMe()?.is_host"
+          class="mt-4 w-full rounded border border-zinc-700 bg-zinc-800 px-4 py-3 text-sm uppercase tracking-wider transition hover:bg-zinc-700"
+          @click="startGame"
+        >
+          Start Game
+        </button>
+
+        <div v-if="currentRoom?.status === 'in_game' && getMe()?.stats" class="mt-4 grid grid-cols-1 gap-2">
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('profession')"
+          >
+            Profession: {{ getMe()?.stats?.profession ?? "Hidden" }}
+          </button>
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('phobia')"
+          >
+            Phobia: {{ getMe()?.stats?.phobia ?? "Hidden" }}
+          </button>
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('item')"
+          >
+            Item: {{ getMe()?.stats?.item ?? "Hidden" }}
+          </button>
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('health')"
+          >
+            Health: {{ getMe()?.stats?.health ?? "Hidden" }}
+          </button>
         </div>
 
         <button

@@ -9,6 +9,7 @@ from typing import DefaultDict
 
 app = FastAPI(title="Bunker API", version="0.1.0")
 room_manager = RoomManager()
+connection_player_ids: dict[WebSocket, str] = {}
 
 
 class WebSocketManager:
@@ -27,17 +28,8 @@ class WebSocketManager:
         if not connections:
             self._room_connections.pop(room_code, None)
 
-    async def broadcast(self, room_code: str, message: dict) -> None:
-        connections = list(self._room_connections.get(room_code, []))
-        stale_connections: list[WebSocket] = []
-        for connection in connections:
-            try:
-                await connection.send_json(message)
-            except Exception:
-                stale_connections.append(connection)
-        for connection in stale_connections:
-            self.disconnect(room_code, connection)
-
+    async def send_to(self, websocket: WebSocket, message: dict) -> None:
+        await websocket.send_json(message)
 
 websocket_manager = WebSocketManager()
 
@@ -92,23 +84,59 @@ async def game_socket(websocket: WebSocket) -> None:
         room_code = join_room_code
         player_id = player.id
         websocket_manager.register(room_code, websocket)
+        connection_player_ids[websocket] = player.id
 
         await websocket.send_json({"event": "joined", "payload": {"player_id": player.id, "room_code": room_code}})
-        await websocket_manager.broadcast(
-            room_code,
-            {"event": "room_state_update", "payload": room.model_dump()},
-        )
+        await broadcast_personalized_room_state(room_code)
 
         while True:
-            _ = await websocket.receive_json()
+            message = await websocket.receive_json()
+            action = message.get("action")
+
+            if action == "start_game":
+                try:
+                    room_manager.start_game(room_code, player_id)
+                    await broadcast_personalized_room_state(room_code)
+                except ValueError as error:
+                    await websocket.send_json({"event": "error", "message": str(error)})
+                continue
+
+            if action == "reveal_stat":
+                stat_name = str(message.get("stat_name", ""))
+                try:
+                    room_manager.reveal_stat(room_code, player_id, stat_name)
+                    await broadcast_personalized_room_state(room_code)
+                except ValueError as error:
+                    await websocket.send_json({"event": "error", "message": str(error)})
+                continue
+
+            await websocket.send_json({"event": "error", "message": "Unknown action"})
     except WebSocketDisconnect:
         if room_code is not None:
             websocket_manager.disconnect(room_code, websocket)
+            connection_player_ids.pop(websocket, None)
         if room_code is not None and player_id is not None:
             updated_room = room_manager.remove_player(room_code, player_id)
             if updated_room is not None:
-                await websocket_manager.broadcast(
-                    room_code,
-                    {"event": "room_state_update", "payload": updated_room.model_dump()},
-                )
+                await broadcast_personalized_room_state(room_code)
+
+
+async def broadcast_personalized_room_state(room_code: str) -> None:
+    room = room_manager.get_room(room_code)
+    if room is None:
+        return
+    connections = list(websocket_manager._room_connections.get(room_code, []))
+    if not connections:
+        return
+
+    for connection in connections:
+        viewer_id = connection_player_ids.get(connection)
+        if viewer_id is None:
+            continue
+        payload = room_manager.build_room_view_for_player(room_code, viewer_id)
+        try:
+            await websocket_manager.send_to(connection, {"event": "room_state_update", "payload": payload})
+        except Exception:
+            websocket_manager.disconnect(room_code, connection)
+            connection_player_ids.pop(connection, None)
 

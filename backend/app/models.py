@@ -6,12 +6,22 @@ from pydantic import BaseModel, Field
 
 
 RoomStatus = Literal["lobby", "in_game", "finished"]
+StatName = Literal["profession", "phobia", "item", "health"]
+
+
+class PlayerStats(BaseModel):
+    profession: str
+    phobia: str
+    item: str
+    health: str
 
 
 class PublicPlayer(BaseModel):
     id: str
     name: str = Field(min_length=1, max_length=32)
     is_host: bool = False
+    revealed_stats: list[StatName] = Field(default_factory=list)
+    stats: PlayerStats | None = None
 
 
 class GameRoom(BaseModel):
