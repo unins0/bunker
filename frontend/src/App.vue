@@ -22,12 +22,18 @@ const connected = ref(false);
 const currentRoom = ref<GameRoom | null>(null);
 const socket = ref<WebSocket | null>(null);
 
+const pageProtocol = window.location.protocol;
+const pageHostname = window.location.hostname;
+const apiBaseUrl = `${pageProtocol}//${pageHostname}:8000`;
+const wsProtocol = pageProtocol === "https:" ? "wss:" : "ws:";
+const wsUrl = `${wsProtocol}//${pageHostname}:8000/ws`;
+
 async function createRoom() {
   loading.value = true;
   error.value = "";
   createdRoomCode.value = "";
   try {
-    const response = await fetch("http://localhost:8000/api/create_room", {
+    const response = await fetch(`${apiBaseUrl}/api/create_room`, {
       method: "POST",
     });
     if (!response.ok) {
@@ -60,7 +66,7 @@ function joinByCode() {
   roomCode.value = normalizedCode;
   error.value = "";
 
-  const ws = new WebSocket("ws://localhost:8000/ws");
+  const ws = new WebSocket(wsUrl);
   socket.value = ws;
 
   ws.onopen = () => {
