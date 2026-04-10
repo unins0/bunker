@@ -28,6 +28,12 @@ docker compose up --build
 - [x] Главный экран: "Создать игру" и "Присоединиться по коду"
 - [x] Датасеты `backend/data/` (50+ профессий и 50+ фобий)
 
+## Sprint 2 Status (MVP 0.5)
+
+- [x] WebSocket endpoint `GET /ws` с обработкой `join_room`
+- [x] In-memory WebSocketManager с broadcast обновлений комнаты
+- [x] Экран лобби на frontend (список игроков + бейдж `Хост`)
+
 ## API
 
 ### `POST /api/create_room`
