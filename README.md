@@ -32,9 +32,13 @@ client:
 
 ```json
 {"action":"join_room","room_code":"AX8B7","name":"alice"}
+{"action":"join_room","room_code":"AX8B7","name":"alice","player_id":"abc12345"}
 {"action":"start_game"}
 {"action":"reveal_stat","stat_name":"phobia"}
+{"action":"leave_room"}
 ```
+
+Optional `player_id` reconnects same seat if disconnect was not a voluntary `leave_room`.
 
 `stat_name` one of:
 

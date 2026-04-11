@@ -63,6 +63,22 @@ class RoomManager:
         room.players.append(player)
         return room, player
 
+    def resume_player(self, room_code: str, name: str, player_id: str) -> tuple[GameRoom, PublicPlayer]:
+        room = self.get_room(room_code)
+        if room is None:
+            raise ValueError("Комната не найдена")
+
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Имя игрока не может быть пустым")
+
+        pid = player_id.strip()
+        for player in room.players:
+            if player.id == pid and player.name == clean_name[:32]:
+                return room, player
+
+        raise ValueError("Сессия не найдена. Войдите заново.")
+
     def remove_player(self, room_code: str, player_id: str) -> GameRoom | None:
         room = self.get_room(room_code)
         if room is None:

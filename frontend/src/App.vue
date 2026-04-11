@@ -3,6 +3,38 @@ import { computed, ref, watch } from "vue";
 import { STAT_ORDER, type StatKey } from "./constants/stats";
 import { LOCALE_STORAGE_KEY, locales, type LocaleCode } from "./locales";
 
+const BUNKER_SESSION_KEY = "bunker_ws_session";
+
+type StoredSession = {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+};
+
+function readStoredSession(): StoredSession | null {
+  try {
+    const raw = sessionStorage.getItem(BUNKER_SESSION_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as StoredSession;
+    if (parsed.roomCode && parsed.playerId && parsed.playerName) {
+      return parsed;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function writeStoredSession(session: StoredSession) {
+  sessionStorage.setItem(BUNKER_SESSION_KEY, JSON.stringify(session));
+}
+
+function clearStoredSession() {
+  sessionStorage.removeItem(BUNKER_SESSION_KEY);
+}
+
 function readLocale(): LocaleCode {
   const raw = localStorage.getItem(LOCALE_STORAGE_KEY);
   return raw === "en" ? "en" : "ru";
@@ -39,6 +71,8 @@ const createdRoomCode = ref("");
 const loading = ref(false);
 const error = ref("");
 const connected = ref(false);
+const awaitingReconnect = ref(false);
+const intentionalLeave = ref(false);
 const currentRoom = ref<GameRoom | null>(null);
 const socket = ref<WebSocket | null>(null);
 const selfPlayerId = ref("");
@@ -47,24 +81,19 @@ const apiBaseUrl = window.location.origin;
 const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 const wsUrl = `${wsProtocol}//${window.location.host}/ws`;
 
-function openStatHelp(key: StatKey) {
-  const messages = locales[locale.value];
-  helpOpen.value = {
-    title: messages.stats[key],
-    body: messages.statHints[key],
-  };
-}
-
-function termHintBody(value: string): string | undefined {
+function phobiaExplainText(value: string | null | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
   return locales[locale.value].termHints[value];
 }
 
-function openTermHelp(value: string) {
-  const body = termHintBody(value);
+function openPhobiaHelp(cardText: string) {
+  const body = phobiaExplainText(cardText);
   if (!body) {
     return;
   }
-  helpOpen.value = { title: value, body };
+  helpOpen.value = { title: cardText, body };
 }
 
 function closeHelp() {
@@ -93,34 +122,33 @@ async function createRoom() {
   }
 }
 
-function joinByCode() {
-  const normalizedCode = roomCode.value.trim().toUpperCase();
-  if (!normalizedCode) {
-    error.value = t.value.enterRoom;
-    return;
-  }
-  if (!playerName.value.trim()) {
-    error.value = t.value.enterName;
+function openWebSocket(code: string, name: string, resumePlayerId?: string) {
+  const normalizedCode = code.trim().toUpperCase();
+  const trimmedName = name.trim();
+  if (!normalizedCode || !trimmedName) {
+    error.value = resumePlayerId ? t.value.wsFail : t.value.enterRoom;
     return;
   }
   if (socket.value?.readyState === WebSocket.OPEN) {
     return;
   }
 
-  roomCode.value = normalizedCode;
+  intentionalLeave.value = false;
   error.value = "";
 
   const ws = new WebSocket(wsUrl);
   socket.value = ws;
 
   ws.onopen = () => {
-    ws.send(
-      JSON.stringify({
-        action: "join_room",
-        room_code: normalizedCode,
-        name: playerName.value.trim(),
-      }),
-    );
+    const msg: Record<string, unknown> = {
+      action: "join_room",
+      room_code: normalizedCode,
+      name: trimmedName,
+    };
+    if (resumePlayerId) {
+      msg.player_id = resumePlayerId;
+    }
+    ws.send(JSON.stringify(msg));
   };
 
   ws.onmessage = (event: MessageEvent<string>) => {
@@ -131,13 +159,25 @@ function joinByCode() {
 
     if (data.event === "error") {
       error.value = data.message;
+      if (resumePlayerId) {
+        clearStoredSession();
+        awaitingReconnect.value = false;
+      }
       ws.close();
       return;
     }
 
     if (data.event === "joined") {
       connected.value = true;
+      awaitingReconnect.value = false;
       selfPlayerId.value = data.payload.player_id;
+      roomCode.value = normalizedCode;
+      playerName.value = trimmedName;
+      writeStoredSession({
+        roomCode: normalizedCode,
+        playerId: data.payload.player_id,
+        playerName: trimmedName,
+      });
       return;
     }
 
@@ -151,13 +191,54 @@ function joinByCode() {
   };
 
   ws.onclose = () => {
-    connected.value = false;
+    const hadSession = selfPlayerId.value !== "";
     socket.value = null;
+    connected.value = false;
+    selfPlayerId.value = "";
+    if (!intentionalLeave.value && hadSession) {
+      awaitingReconnect.value = true;
+    }
   };
 }
 
+function joinByCode() {
+  if (!roomCode.value.trim()) {
+    error.value = t.value.enterRoom;
+    return;
+  }
+  if (!playerName.value.trim()) {
+    error.value = t.value.enterName;
+    return;
+  }
+  openWebSocket(roomCode.value, playerName.value);
+}
+
+function reconnectNow() {
+  const session = readStoredSession();
+  if (!session) {
+    awaitingReconnect.value = false;
+    return;
+  }
+  openWebSocket(session.roomCode, session.playerName, session.playerId);
+}
+
+function cancelReconnect() {
+  intentionalLeave.value = true;
+  awaitingReconnect.value = false;
+  clearStoredSession();
+  currentRoom.value = null;
+  error.value = "";
+}
+
 function disconnectFromRoom() {
-  socket.value?.close();
+  intentionalLeave.value = true;
+  awaitingReconnect.value = false;
+  if (socket.value?.readyState === WebSocket.OPEN) {
+    socket.value.send(JSON.stringify({ action: "leave_room" }));
+    socket.value.close();
+  }
+  socket.value = null;
+  clearStoredSession();
   currentRoom.value = null;
   connected.value = false;
   selfPlayerId.value = "";
@@ -216,7 +297,15 @@ function canRevealSelf(key: StatKey): boolean {
   return !isRevealed(me, key);
 }
 
-function showRevealedBadge(key: StatKey): boolean {
+function myStatValue(key: StatKey): string | null {
+  const me = getMe();
+  if (!me) {
+    return null;
+  }
+  return rawStat(me, key);
+}
+
+function showRevealedLabel(key: StatKey): boolean {
   const me = getMe();
   return me !== null && isRevealed(me, key);
 }
@@ -273,7 +362,32 @@ function showRevealedBadge(key: StatKey): boolean {
 
     <main class="min-h-screen bg-zinc-950 text-zinc-100 font-mono">
       <section class="mx-auto flex min-h-screen w-full max-w-6xl flex-col justify-center px-4 py-8 pt-16 sm:px-6 sm:pt-8">
-        <template v-if="!connected">
+        <template v-if="awaitingReconnect">
+          <p class="mb-2 text-xs uppercase tracking-[0.35em] text-amber-500/90">{{ t.connectionLost }}</p>
+          <h2 class="mb-4 text-2xl font-semibold text-zinc-100">{{ t.reconnect }}</h2>
+          <p v-if="currentRoom?.room_code" class="mb-4 text-sm text-zinc-400">
+            {{ t.room }} <span class="tracking-widest text-zinc-200">{{ currentRoom.room_code }}</span>
+          </p>
+          <div class="flex max-w-md flex-col gap-2 sm:flex-row">
+            <button
+              type="button"
+              class="rounded border border-emerald-700 bg-emerald-900/30 px-4 py-3 text-sm uppercase tracking-wider text-emerald-200 hover:bg-emerald-900/50"
+              @click="reconnectNow"
+            >
+              {{ t.reconnect }}
+            </button>
+            <button
+              type="button"
+              class="rounded border border-zinc-600 bg-zinc-800 px-4 py-3 text-sm uppercase tracking-wider hover:bg-zinc-700"
+              @click="cancelReconnect"
+            >
+              {{ t.leave }}
+            </button>
+          </div>
+          <p v-if="error" class="mt-4 text-sm text-red-400">{{ error }}</p>
+        </template>
+
+        <template v-else-if="!connected">
           <p class="mb-2 text-xs uppercase tracking-[0.35em] text-zinc-500">{{ t.tagline }}</p>
           <h1 class="mb-8 text-4xl font-semibold tracking-tight text-zinc-100">{{ t.title }}</h1>
 
@@ -349,30 +463,38 @@ function showRevealedBadge(key: StatKey): boolean {
           </button>
 
           <div v-if="currentRoom?.status === 'in_game'" class="mt-6 space-y-6">
-            <div v-if="getMe()?.stats" class="max-w-xl space-y-2">
+            <div v-if="getMe()?.stats" class="max-w-xl space-y-3">
               <p class="text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.myCards }}</p>
               <div
                 v-for="key in STAT_ORDER"
                 :key="key"
-                class="flex items-start gap-2 rounded border border-zinc-700 bg-zinc-900 px-3 py-3 text-left text-sm"
+                class="rounded border border-zinc-700 bg-zinc-900 px-3 py-3 text-sm"
               >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <span class="text-zinc-500">{{ statLabel(key) }}:</span>
+                    <span class="ml-1 text-zinc-100">{{ getMe()?.stats?.[key] ?? t.hidden }}</span>
+                    <span v-if="showRevealedLabel(key)" class="ml-2 text-xs text-emerald-400">
+                      ({{ t.revealedLabel }})
+                    </span>
+                  </div>
+                  <button
+                    v-if="key === 'phobia' && phobiaExplainText(myStatValue('phobia'))"
+                    type="button"
+                    class="shrink-0 rounded border border-zinc-600 px-1.5 text-xs text-zinc-400 hover:bg-zinc-800"
+                    :aria-label="t.phobiaHintAria"
+                    @click="openPhobiaHelp(myStatValue('phobia')!)"
+                  >
+                    {{ t.phobiaHintMark }}
+                  </button>
+                </div>
                 <button
+                  v-if="canRevealSelf(key)"
                   type="button"
-                  class="mt-0.5 shrink-0 rounded border border-zinc-600 px-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                  :aria-label="t.hintButtonAria"
-                  @click="openStatHelp(key)"
-                >
-                  {{ t.hintButton }}
-                </button>
-                <button
-                  type="button"
-                  class="min-w-0 flex-1 text-left transition hover:bg-zinc-800/50 disabled:cursor-default disabled:opacity-70"
-                  :disabled="!canRevealSelf(key)"
+                  class="mt-3 w-full rounded border border-amber-700/80 bg-amber-950/40 px-3 py-2 text-center text-xs font-medium uppercase tracking-wider text-amber-200/95 hover:bg-amber-950/70"
                   @click="revealStat(key)"
                 >
-                  <span class="text-zinc-500">{{ statLabel(key) }}:</span>
-                  {{ getMe()?.stats?.[key] ?? t.hidden }}
-                  <span v-if="showRevealedBadge(key)" class="ml-2 text-xs text-emerald-400">({{ t.revealedToAll }})</span>
+                  {{ t.revealToAll }}
                 </button>
               </div>
             </div>
@@ -383,18 +505,8 @@ function showRevealedBadge(key: StatKey): boolean {
                 <thead>
                   <tr class="border-b border-zinc-700 text-zinc-400">
                     <th class="sticky left-0 bg-zinc-900 px-2 py-2">{{ t.tablePlayer }}</th>
-                    <th v-for="key in STAT_ORDER" :key="key" class="px-2 py-2">
-                      <div class="flex items-center gap-1 whitespace-nowrap">
-                        <span>{{ statLabel(key) }}</span>
-                        <button
-                          type="button"
-                          class="rounded border border-zinc-600 px-1 text-[10px] leading-none text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-                          :aria-label="t.hintButtonAria"
-                          @click="openStatHelp(key)"
-                        >
-                          {{ t.hintButton }}
-                        </button>
-                      </div>
+                    <th v-for="key in STAT_ORDER" :key="key" class="whitespace-nowrap px-2 py-2">
+                      {{ statLabel(key) }}
                     </th>
                   </tr>
                 </thead>
@@ -411,13 +523,17 @@ function showRevealedBadge(key: StatKey): boolean {
                       <div class="flex items-start gap-1">
                         <span class="min-w-0 flex-1 break-words">{{ cellValue(player, key) }}</span>
                         <button
-                          v-if="rawStat(player, key) && termHintBody(rawStat(player, key)!)"
+                          v-if="
+                            key === 'phobia' &&
+                            rawStat(player, key) &&
+                            phobiaExplainText(rawStat(player, key)!)
+                          "
                           type="button"
                           class="shrink-0 rounded border border-zinc-600 px-1 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-                          :aria-label="t.hintButtonAria"
-                          @click="openTermHelp(rawStat(player, key)!)"
+                          :aria-label="t.phobiaHintAria"
+                          @click="openPhobiaHelp(rawStat(player, key)!)"
                         >
-                          {{ t.hintButton }}
+                          {{ t.phobiaHintMark }}
                         </button>
                       </div>
                     </td>

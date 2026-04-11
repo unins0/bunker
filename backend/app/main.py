@@ -68,6 +68,9 @@ async def game_socket(websocket: WebSocket) -> None:
 
         join_room_code = str(join_message.get("room_code", "")).upper()
         name = str(join_message.get("name", ""))
+        resume_raw = join_message.get("player_id")
+        resume_id = str(resume_raw).strip() if resume_raw else ""
+
         room = room_manager.get_room(join_room_code)
         if room is None:
             await websocket.send_json({"event": "error", "message": "Комната не найдена"})
@@ -75,7 +78,10 @@ async def game_socket(websocket: WebSocket) -> None:
             return
 
         try:
-            room, player = room_manager.add_player(join_room_code, name)
+            if resume_id:
+                room, player = room_manager.resume_player(join_room_code, name, resume_id)
+            else:
+                room, player = room_manager.add_player(join_room_code, name)
         except ValueError as error:
             await websocket.send_json({"event": "error", "message": str(error)})
             await websocket.close()
@@ -110,15 +116,20 @@ async def game_socket(websocket: WebSocket) -> None:
                     await websocket.send_json({"event": "error", "message": str(error)})
                 continue
 
+            if action == "leave_room":
+                updated_room = room_manager.remove_player(room_code, player_id)
+                if updated_room is not None:
+                    await broadcast_personalized_room_state(room_code)
+                websocket_manager.disconnect(room_code, websocket)
+                connection_player_ids.pop(websocket, None)
+                await websocket.close()
+                return
+
             await websocket.send_json({"event": "error", "message": "Неизвестное действие"})
     except WebSocketDisconnect:
         if room_code is not None:
             websocket_manager.disconnect(room_code, websocket)
             connection_player_ids.pop(websocket, None)
-        if room_code is not None and player_id is not None:
-            updated_room = room_manager.remove_player(room_code, player_id)
-            if updated_room is not None:
-                await broadcast_personalized_room_state(room_code)
 
 
 async def broadcast_personalized_room_state(room_code: str) -> None:
