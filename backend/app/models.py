@@ -4,16 +4,23 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .stat_keys import StatName
+
 
 RoomStatus = Literal["lobby", "in_game", "finished"]
-StatName = Literal["profession", "phobia", "item", "health"]
 
 
 class PlayerStats(BaseModel):
+    sex_age: str
+    gender: str
+    body_type: str
     profession: str
-    phobia: str
-    item: str
     health: str
+    hobby: str
+    phobia: str
+    large_inventory: str
+    backpack: str
+    extra_info: str
 
 
 class PublicPlayer(BaseModel):
@@ -32,4 +39,3 @@ class GameRoom(BaseModel):
 
 class CreateRoomResponse(BaseModel):
     room_code: str
-
