@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev
   workflow_dispatch:
 
 jobs:
@@ -22,9 +23,14 @@ jobs:
           username: ${{ forgejo.actor }}
           password: ${{ secrets.REGISTRY_TOKEN }}
 
-      - name: Generate Date Tag
-        id: date
-        run: echo "date=$(date +'%Y-%m-%d')" >> $FORGEJO_OUTPUT
+      - name: Setup Dynamic Variables
+        id: vars
+        run: |
+          DATE=$(date +'%Y-%m-%d')
+          BRANCH=${{ forgejo.ref_name }}
+
+          echo "date=$DATE" >> $FORGEJO_OUTPUT
+          echo "tag=$TAG" >> $FORGEJO_OUTPUT
 
       - name: Build and push Backend
         uses: docker/build-push-action@v5
@@ -33,9 +39,9 @@ jobs:
           file: ./backend/Dockerfile
           push: true
           tags: |
-            git.trashlab.qzz.io/unins0/bunker-backend:latest
-            git.trashlab.qzz.io/unins0/bunker-backend:${{ steps.date.outputs.date }}
-            git.trashlab.qzz.io/unins0/bunker-backend:${{ forgejo.sha }}
+            git.trashlab.qzz.io/unins0/bunker-backend:${{ steps.vars.outputs.tag }}
+            git.trashlab.qzz.io/unins0/bunker-backend:${{ steps.vars.outputs.tag }}-${{ steps.vars.outputs.date }}
+            git.trashlab.qzz.io/unins0/bunker-backend:${{ steps.vars.outputs.tag }}-${{ forgejo.sha }}
 
       - name: Build and push Frontend
         uses: docker/build-push-action@v5
@@ -44,6 +50,6 @@ jobs:
           file: ./frontend/Dockerfile
           push: true
           tags: |
-            git.trashlab.qzz.io/unins0/bunker-frontend:latest
-            git.trashlab.qzz.io/unins0/bunker-frontend:${{ steps.date.outputs.date }}
-            git.trashlab.qzz.io/unins0/bunker-frontend:${{ github.sha }}
+            git.trashlab.qzz.io/unins0/bunker-frontend:${{ steps.vars.outputs.tag }}
+            git.trashlab.qzz.io/unins0/bunker-frontend:${{ steps.vars.outputs.tag }}-${{ steps.vars.outputs.date }}
+            git.trashlab.qzz.io/unins0/bunker-frontend:${{ steps.vars.outputs.tag }}-${{ forgejo.sha }}
