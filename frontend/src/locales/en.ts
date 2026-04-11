@@ -1,10 +1,7 @@
 import type { StatKey } from "../constants/stats";
-import { healthCardHints, phobiaCardHints } from "./phobiaHealthHints";
+import { phobiaObscureHints } from "./phobiaObscureHints";
 
-const termHints: Record<string, string> = {
-  ...phobiaCardHints.en,
-  ...healthCardHints.en,
-};
+const termHints: Record<string, string> = { ...phobiaObscureHints.en };
 
 export const en = {
   tagline: "Bunker / web",
@@ -21,7 +18,7 @@ export const en = {
   host: "Host",
   startGame: "Start game",
   leave: "Leave",
-  myCards: "My cards (click to reveal to everyone)",
+  myCards: "My cards",
   hidden: "Hidden",
   dash: "—",
   tableTitle: "Revealed stats table",
@@ -31,11 +28,14 @@ export const en = {
   enterName: "Enter name",
   wsFail: "WebSocket connection failed",
   createFail: "Failed to create room",
-  revealedToAll: "public",
-  hintButton: "?",
-  hintButtonAria: "Explain",
+  revealToAll: "Reveal to everyone",
+  revealedLabel: "Revealed",
+  phobiaHintMark: "?",
+  phobiaHintAria: "What this term means",
   closeHelp: "Close",
-  helpModalTitle: "Help",
+  helpModalTitle: "Phobia",
+  connectionLost: "Connection lost.",
+  reconnect: "Reconnect",
   langRu: "RU",
   langEn: "EN",
   langLabel: "Language",
@@ -50,18 +50,6 @@ export const en = {
     large_inventory: "Large gear",
     backpack: "Backpack",
     extra_info: "Extra notes",
-  } as Record<StatKey, string>,
-  statHints: {
-    sex_age: "Short sex + age line for fast table play.",
-    gender: "Gender identity/presentation—interpret with your table’s safety tools.",
-    body_type: "Build, height, traits—not a “beauty” score.",
-    profession: "Pre-disaster job; skills may matter in the bunker.",
-    health: "Physical/mental health, chronic issues, limits.",
-    hobby: "Free-time activity; sometimes grants odd skills.",
-    phobia: "Irrational fear/trigger; often revealed through roleplay.",
-    large_inventory: "Big stuff: vehicles, machines—not pocket gear.",
-    backpack: "Personal carried kit: small survival items.",
-    extra_info: "Story fact, secret, habit—doesn’t fit other columns.",
   } as Record<StatKey, string>,
   termHints,
 };

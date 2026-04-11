@@ -1,10 +1,7 @@
 import type { StatKey } from "../constants/stats";
-import { healthCardHints, phobiaCardHints } from "./phobiaHealthHints";
+import { phobiaObscureHints } from "./phobiaObscureHints";
 
-const termHints: Record<string, string> = {
-  ...phobiaCardHints.ru,
-  ...healthCardHints.ru,
-};
+const termHints: Record<string, string> = { ...phobiaObscureHints.ru };
 
 export const ru = {
   tagline: "Бункер / веб",
@@ -21,7 +18,7 @@ export const ru = {
   host: "Хост",
   startGame: "Начать игру",
   leave: "Выйти",
-  myCards: "Мои карты (нажми — раскрыть всем)",
+  myCards: "Мои карты",
   hidden: "Скрыто",
   dash: "—",
   tableTitle: "Таблица раскрытий",
@@ -31,11 +28,14 @@ export const ru = {
   enterName: "Введите имя",
   wsFail: "Не удалось подключиться к WebSocket",
   createFail: "Не удалось создать комнату",
-  revealedToAll: "всем",
-  hintButton: "?",
-  hintButtonAria: "Пояснение",
+  revealToAll: "Раскрыть всем",
+  revealedLabel: "Раскрыто",
+  phobiaHintMark: "?",
+  phobiaHintAria: "Что означает этот термин",
   closeHelp: "Закрыть",
-  helpModalTitle: "Справка",
+  helpModalTitle: "Фобия",
+  connectionLost: "Соединение пропало.",
+  reconnect: "Переподключиться",
   langRu: "RU",
   langEn: "EN",
   langLabel: "Язык",
@@ -50,18 +50,6 @@ export const ru = {
     large_inventory: "Крупный инвентарь",
     backpack: "Рюкзак",
     extra_info: "Доп. сведения",
-  } as Record<StatKey, string>,
-  statHints: {
-    sex_age: "Сокращённо пол и возраст персонажа для быстрого чтения за столом.",
-    gender: "Гендерная идентичность или презентация — по договорённости группы.",
-    body_type: "Телосложение, рост, особенности тела; не оценка «красоты».",
-    profession: "Кем работал до катастрофы; навыки могут пригодиться в убежище.",
-    health: "Телесное и психическое здоровье, хроника, ограничения.",
-    hobby: "Чем занимался в свободное время; иногда даёт неожиданные навыки.",
-    phobia: "Иррациональный страх или триггер; на игре часто вскрывается речью.",
-    large_inventory: "Крупный груз: техника, транспорт, мебель — то, что не в рюкзаке.",
-    backpack: "Личный носимый набор: мелочёвка выживания.",
-    extra_info: "Сюжетный факт, тайна, привычка — то, что не влезло в другие графы.",
   } as Record<StatKey, string>,
   termHints,
 };
