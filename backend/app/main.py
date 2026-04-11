@@ -62,7 +62,7 @@ async def game_socket(websocket: WebSocket) -> None:
 
         join_message = await websocket.receive_json()
         if join_message.get("action") != "join_room":
-            await websocket.send_json({"event": "error", "message": "join_room action is required first"})
+            await websocket.send_json({"event": "error", "message": "Сначала отправьте join_room"})
             await websocket.close()
             return
 
@@ -70,7 +70,7 @@ async def game_socket(websocket: WebSocket) -> None:
         name = str(join_message.get("name", ""))
         room = room_manager.get_room(join_room_code)
         if room is None:
-            await websocket.send_json({"event": "error", "message": "Room not found"})
+            await websocket.send_json({"event": "error", "message": "Комната не найдена"})
             await websocket.close()
             return
 
@@ -110,7 +110,7 @@ async def game_socket(websocket: WebSocket) -> None:
                     await websocket.send_json({"event": "error", "message": str(error)})
                 continue
 
-            await websocket.send_json({"event": "error", "message": "Unknown action"})
+            await websocket.send_json({"event": "error", "message": "Неизвестное действие"})
     except WebSocketDisconnect:
         if room_code is not None:
             websocket_manager.disconnect(room_code, websocket)

@@ -10,6 +10,8 @@ minimal web edition of bunker.
 
 ## run
 
+nginx serves the SPA and proxies `/api` + `/ws` to the API container.
+
 ```sh
 docker compose up -d
 ```
@@ -20,25 +22,36 @@ docker compose up -d
 
 ## api
 
-`POST /api/create_room`
-
-```json
-{"room_code":"AX8B7"}
-```
+`POST /api/create_room` → `{"room_code":"AX8B7"}`
 
 ## websocket
 
-`GET /ws`
+path: `/ws`
 
 client:
+
 ```json
 {"action":"join_room","room_code":"AX8B7","name":"alice"}
 {"action":"start_game"}
 {"action":"reveal_stat","stat_name":"phobia"}
 ```
 
+`stat_name` one of:
+
+`sex_age`, `gender`, `body_type`, `profession`, `health`, `hobby`, `phobia`, `large_inventory`, `backpack`, `extra_info`
+
+player display name = `name` from `join_room` (not a dealt card).
+
+reveal adds stat to `revealed_stats`; server sends per-client `room_state_update` (others see `null` until revealed).
+
 server:
+
 ```json
-{"event":"joined","payload":{"player_id":"abc12345","room_code":"AX8B7"}}
-{"event":"room_state_update","payload":{"room_code":"AX8B7","status":"lobby","players":[]}}
+{"event":"joined","payload":{"player_id":"…","room_code":"…"}}
+{"event":"room_state_update","payload":{…}}
+{"event":"error","message":"…"}
 ```
+
+## data
+
+json lists under `backend/data/`. missing file → small ru fallback in code.

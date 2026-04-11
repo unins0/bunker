@@ -7,21 +7,35 @@ import uuid
 from pathlib import Path
 from typing import Dict, cast
 
-from .models import GameRoom, PlayerStats, PublicPlayer, StatName
+from .models import GameRoom, PlayerStats, PublicPlayer
+from .stat_keys import DATA_FILES, STAT_KEYS, STAT_KEY_SET, StatName
 
 
 ROOM_CODE_LENGTH = 5
 ROOM_CODE_ALPHABET = string.ascii_uppercase + string.digits
+
+_FALLBACKS: dict[str, list[str]] = {
+    "sex_age": ["М, 22", "Ж, 35", "М, 41", "Ж, 19", "М, 28", "Ж, 47", "М, 33", "Ж, 26", "М, 55", "Ж, 31", "М, 24", "Ж, 39"],
+    "gender": ["Мужчина", "Женщина", "Небинарный", "Транс-мужчина", "Транс-женщина", "Агендер", "Другое"],
+    "body_type": ["Худощавый", "Нормостеник", "Крепкий", "Плотный", "Высокий", "Низкий", "Атлетичный", "Хрупкий", "Широкоплечий"],
+    "profession": ["Инженер", "Врач", "Повар", "Учитель", "Сварщик", "Программист", "Фермер", "Водитель", "Электрик", "Пожарный"],
+    "health": ["Здоров", "Астма", "Аллергия", "Гипертония", "Диабет", "Близорукость", "Мигрень", "Идеально"],
+    "hobby": ["Шахматы", "Рыбалка", "Гитара", "Бег", "Чтение", "Вязание", "Фотография", "Садоводство", "Настолки", "Кулинария"],
+    "phobia": ["Высота", "Закрытое пространство", "Пауки", "Тьма", "Вода", "Толпа", "Клоуны", "Собаки", "Гром", "Кровь"],
+    "large_inventory": ["Генератор", "Радиостанция", "Лодка", "Мотоцикл", "Сейф", "Телескоп", "Станок", "Пианино", "Морозильник"],
+    "backpack": ["Аптечка", "Верёвка", "Фонарь", "Нож", "Компас", "Фильтр воды", "Спички", "Палатка", "Рация", "Мультитул"],
+    "extra_info": ["Бывший военный", "Знает 3 языка", "Веган", "Курит", "Не пьёт", "Паникёр", "Хладнокровный", "Верующий", "Атеист"],
+}
 
 
 class RoomManager:
     def __init__(self) -> None:
         self.rooms: Dict[str, GameRoom] = {}
         data_dir = Path(__file__).resolve().parent.parent / "data"
-        self.professions = self._load_data(data_dir / "professions.json", ["Engineer", "Medic", "Mechanic", "Farmer"])
-        self.phobias = self._load_data(data_dir / "phobias.json", ["Claustrophobia", "Acrophobia", "Nyctophobia", "Arachnophobia"])
-        self.items = self._load_data(data_dir / "items.json", ["First aid kit", "Water purifier", "Radio", "Toolbox"])
-        self.health_facts = self._load_data(data_dir / "health.json", ["Perfect health", "Mild asthma", "Strong stamina", "Back pain"])
+        self._pools: dict[str, list[str]] = {}
+        for key in STAT_KEYS:
+            path = data_dir / DATA_FILES[key]
+            self._pools[key] = self._load_data(path, _FALLBACKS[key])
 
     def create_room(self) -> GameRoom:
         room_code = self._generate_unique_room_code()
@@ -35,11 +49,11 @@ class RoomManager:
     def add_player(self, room_code: str, name: str) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Room not found")
+            raise ValueError("Комната не найдена")
 
         clean_name = name.strip()
         if not clean_name:
-            raise ValueError("Player name cannot be empty")
+            raise ValueError("Имя игрока не может быть пустым")
 
         player = PublicPlayer(
             id=uuid.uuid4().hex[:8],
@@ -64,32 +78,26 @@ class RoomManager:
     def start_game(self, room_code: str, requester_id: str) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Room not found")
+            raise ValueError("Комната не найдена")
         if room.status != "lobby":
-            raise ValueError("Game already started")
+            raise ValueError("Игра уже начата")
         if len(room.players) < 2:
-            raise ValueError("At least 2 players are required")
+            raise ValueError("Нужно минимум 2 игрока")
 
         host = next((player for player in room.players if player.is_host), None)
         if host is None or host.id != requester_id:
-            raise ValueError("Only host can start game")
+            raise ValueError("Только хост может начать игру")
 
         count = len(room.players)
-        if count > len(self.professions) or count > len(self.phobias) or count > len(self.items) or count > len(self.health_facts):
-            raise ValueError("Not enough data cards")
+        for key in STAT_KEYS:
+            if count > len(self._pools[key]):
+                raise ValueError("Недостаточно карточек в колоде")
 
-        professions = random.sample(self.professions, count)
-        phobias = random.sample(self.phobias, count)
-        items = random.sample(self.items, count)
-        health_facts = random.sample(self.health_facts, count)
+        samples = {key: random.sample(self._pools[key], count) for key in STAT_KEYS}
 
         for index, player in enumerate(room.players):
-            player.stats = PlayerStats(
-                profession=professions[index],
-                phobia=phobias[index],
-                item=items[index],
-                health=health_facts[index],
-            )
+            stats_dict = {key: samples[key][index] for key in STAT_KEYS}
+            player.stats = PlayerStats(**stats_dict)
             player.revealed_stats = []
 
         room.status = "in_game"
@@ -98,17 +106,17 @@ class RoomManager:
     def reveal_stat(self, room_code: str, player_id: str, stat_name: str) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Room not found")
+            raise ValueError("Комната не найдена")
         if room.status != "in_game":
-            raise ValueError("Game is not started")
-        if stat_name not in {"profession", "phobia", "item", "health"}:
-            raise ValueError("Unknown stat")
+            raise ValueError("Игра не начата")
+        if stat_name not in STAT_KEY_SET:
+            raise ValueError("Неизвестная характеристика")
 
         player = next((value for value in room.players if value.id == player_id), None)
         if player is None:
-            raise ValueError("Player not found")
+            raise ValueError("Игрок не найден")
         if player.stats is None:
-            raise ValueError("Player has no stats")
+            raise ValueError("У игрока нет характеристик")
 
         typed_stat_name = cast(StatName, stat_name)
         if typed_stat_name not in player.revealed_stats:
@@ -118,7 +126,7 @@ class RoomManager:
     def build_room_view_for_player(self, room_code: str, viewer_id: str) -> dict:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Room not found")
+            raise ValueError("Комната не найдена")
 
         payload = room.model_dump()
         for player_payload in payload["players"]:
@@ -149,4 +157,3 @@ class RoomManager:
             code = "".join(random.choices(ROOM_CODE_ALPHABET, k=ROOM_CODE_LENGTH))
             if code not in self.rooms:
                 return code
-
