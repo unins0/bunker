@@ -1,0 +1,7 @@
+# Скопируйте в docker-compose.override.yml рядом с docker-compose.yml.
+# Используйте только если на хосте реально лежат все файлы из backend/data/.
+
+services:
+  backend:
+    volumes:
+      - ./backend/data:/app/data:ro

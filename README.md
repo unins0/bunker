@@ -65,4 +65,6 @@ server:
 
 ## data
 
-json lists under `backend/data/` (each file must exist and contain a non-empty JSON array).
+json lists under `backend/data/` (each file must exist and contain a non-empty JSON array). Filenames are defined in `backend/app/stat_keys.py` (`DATA_FILES` for every `STAT_KEYS` entry).
+
+Docker: do not bind-mount an empty host directory over `/app/data` — it hides files baked into the image. Optional: `BUNKER_DATA_DIR` env to point at another directory; local bind mount example in `docker-compose.override.example.yml`.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import string
 import uuid
@@ -18,11 +19,22 @@ ROOM_CODE_ALPHABET = string.ascii_uppercase + string.digits
 class RoomManager:
     def __init__(self) -> None:
         self.rooms: Dict[str, GameRoom] = {}
-        data_dir = Path(__file__).resolve().parent.parent / "data"
-        self._pools: dict[str, list[str]] = {}
+        env_dir = os.environ.get("BUNKER_DATA_DIR", "").strip()
+        data_dir = Path(env_dir).expanduser().resolve() if env_dir else Path(__file__).resolve().parent.parent / "data"
+        pools: dict[str, list[str]] = {}
+        missing: list[str] = []
         for key in STAT_KEYS:
             path = data_dir / DATA_FILES[key]
-            self._pools[key] = self._load_data(path)
+            try:
+                pools[key] = self._load_data(path)
+            except (FileNotFoundError, ValueError) as error:
+                missing.append(f"{DATA_FILES[key]}: {error}")
+        if missing:
+            raise RuntimeError(
+                "Не загружены данные колоды (проверьте каталог и соответствие stat_keys.DATA_FILES):\n"
+                + "\n".join(missing)
+            )
+        self._pools = pools
 
     def create_room(self) -> GameRoom:
         room_code = self._generate_unique_room_code()
