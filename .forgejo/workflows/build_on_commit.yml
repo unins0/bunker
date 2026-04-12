@@ -28,7 +28,7 @@ jobs:
         id: vars
         run: |
           DATE=$(date +'%Y-%m-%d')
-          TAG=${{ forgejo.ref_name }}
+          BRANCH=${{ forgejo.ref_name }}
 
           if [ "$BRANCH" = "main" ]; then
             TAG="latest"
