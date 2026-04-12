@@ -54,7 +54,8 @@ type PlayerStats = Record<StatKey, string | null>;
 type Presence = "online" | "disconnected" | "left" | "kicked";
 
 type ActiveVote = {
-  target_id: string;
+  candidates: string[];
+  current_index: number;
   eligible_voter_ids: string[];
   votes: Record<string, "yes" | "no">;
 };
@@ -178,8 +179,8 @@ function kickPlayer(targetId: string) {
   socket.value?.send(JSON.stringify({ action: "kick_player", target_id: targetId }));
 }
 
-function startVote(targetId: string) {
-  socket.value?.send(JSON.stringify({ action: "start_vote", target_id: targetId }));
+function startVoteSession() {
+  socket.value?.send(JSON.stringify({ action: "start_vote" }));
 }
 
 function castVote(vote: "yes" | "no") {
@@ -188,10 +189,11 @@ function castVote(vote: "yes" | "no") {
 
 function voteTargetName(): string {
   const vote = currentRoom.value?.active_vote;
-  if (!vote) {
+  if (!vote || !vote.candidates || vote.candidates.length === 0) {
     return "";
   }
-  return currentRoom.value?.players.find((p) => p.id === vote.target_id)?.name ?? "";
+  const targetId = vote.candidates[vote.current_index];
+  return currentRoom.value?.players.find((p) => p.id === targetId)?.name ?? "";
 }
 
 function isEligibleVoter(): boolean {
@@ -398,16 +400,7 @@ function canHostKick(player: PublicPlayer): boolean {
   return player.presence === "online";
 }
 
-function canHostStartVoteAgainst(player: PublicPlayer): boolean {
-  const me = getMe();
-  if (!me?.is_host || currentRoom.value?.status !== "in_game" || currentRoom.value?.active_vote) {
-    return false;
-  }
-  if (player.id === me.id || player.presence !== "online" || player.is_observer) {
-    return false;
-  }
-  return true;
-}
+
 
 function statLabel(key: StatKey): string {
   return t.value.stats[key] ?? key;
@@ -616,7 +609,7 @@ function showRevealedLabel(key: StatKey): boolean {
                 class="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2"
               >
                 <div class="min-w-0">
-                  <span class="block text-zinc-100">{{ player.name }}</span>
+                  <span class="block" :class="player.presence === 'kicked' ? 'text-red-500' : 'text-emerald-500'">{{ player.name }}</span>
                   <span class="text-[11px] text-zinc-500">{{ formatPresence(player) }}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -645,6 +638,14 @@ function showRevealedLabel(key: StatKey): boolean {
             @click="startGame"
           >
             {{ t.startGame }}
+          </button>
+          
+          <button
+            v-if="currentRoom?.status === 'in_game' && getMe()?.is_host && !currentRoom?.active_vote"
+            class="mt-4 max-w-xl rounded border border-amber-800/80 bg-amber-950/40 text-amber-200/90 px-4 py-3 text-sm uppercase tracking-wider transition hover:bg-amber-950/60"
+            @click="startVoteSession"
+          >
+            {{ t.startVote }}
           </button>
 
           <div v-if="currentRoom?.status === 'in_game'" class="mt-6 space-y-6">
@@ -732,19 +733,12 @@ function showRevealedLabel(key: StatKey): boolean {
                     class="border-b border-zinc-800"
                   >
                     <td class="sticky left-0 max-w-[10rem] bg-zinc-950 px-2 py-2 align-top text-zinc-200">
-                      <div class="font-medium leading-snug">{{ player.name }}</div>
+                      <div class="font-medium leading-snug" :class="player.presence === 'kicked' ? 'text-red-500' : 'text-emerald-500'">{{ player.name }}</div>
                       <div class="mt-0.5 text-[10px] font-normal leading-tight text-zinc-500">
                         {{ formatPresence(player) }}
                       </div>
                       <div v-if="getMe()?.is_host" class="mt-1 flex flex-col gap-1">
-                        <button
-                          v-if="canHostStartVoteAgainst(player)"
-                          type="button"
-                          class="w-full rounded border border-amber-800/70 bg-amber-950/35 px-1 py-0.5 text-[10px] uppercase tracking-wide text-amber-200/90 hover:bg-amber-950/55"
-                          @click="startVote(player.id)"
-                        >
-                          {{ t.startVote }}
-                        </button>
+
                         <button
                           v-if="canHostKick(player)"
                           type="button"

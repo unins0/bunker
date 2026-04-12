@@ -36,7 +36,9 @@ class PublicPlayer(BaseModel):
 
 
 class ActiveVote(BaseModel):
-    target_id: str
+    candidates: list[str]
+    current_index: int = 0
+    results: dict[str, int] = Field(default_factory=dict)
     eligible_voter_ids: list[str]
     votes: dict[str, Literal["yes", "no"]] = Field(default_factory=dict)
 
