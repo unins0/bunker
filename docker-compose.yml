@@ -3,8 +3,8 @@ services:
     image: git.trashlab.qzz.io/unins0/bunker-backend:latest
     ports:
       - "8000:8000"
-    # Не монтируйте пустой ./backend/data — Docker подставит пустую папку и скроет
-    # JSON из образа. Редактирование колоды локально: см. docker-compose.override.example.yml
+    volumes:
+      - ./backend/data:/app/data
     restart: unless-stopped
 
   frontend:
