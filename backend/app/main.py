@@ -110,6 +110,16 @@ async def game_socket(websocket: WebSocket) -> None:
                     await websocket.send_json({"event": "error", "message": str(error)})
                 continue
 
+            if action == "vote":
+                target_id = str(message.get("target_id", ""))
+                vote = str(message.get("vote", ""))
+                try:
+                    room_manager.submit_vote(room_code, player_id, target_id, vote)
+                    await broadcast_personalized_room_state(room_code)
+                except ValueError as error:
+                    await websocket.send_json({"event": "error", "message": str(error)})
+                continue
+
             await websocket.send_json({"event": "error", "message": "Unknown action"})
     except WebSocketDisconnect:
         if room_code is not None:

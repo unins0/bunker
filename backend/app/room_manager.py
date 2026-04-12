@@ -115,6 +115,70 @@ class RoomManager:
             player.revealed_stats.append(typed_stat_name)
         return room
 
+    def submit_vote(self, room_code: str, voter_id: str, target_id: str, vote: str) -> GameRoom:
+        room = self.get_room(room_code)
+        if room is None:
+            raise ValueError("Room not found")
+        if room.status != "in_game":
+            raise ValueError("Game is not started")
+        if vote not in {"for", "against"}:
+            raise ValueError("Invalid vote")
+
+        voter = next((p for p in room.players if p.id == voter_id), None)
+        target = next((p for p in room.players if p.id == target_id), None)
+        if voter is None or target is None:
+            raise ValueError("Player not found")
+        if voter.is_kicked or target.is_kicked:
+            raise ValueError("Cannot vote for or as a kicked player")
+        if voter_id == target_id:
+            raise ValueError("Cannot vote for yourself")
+
+        if getattr(room, 'votes', None) is None:
+            room.votes = {}
+
+        if voter_id not in room.votes:
+            room.votes[voter_id] = {}
+
+        room.votes[voter_id][target_id] = vote
+        self._check_voting_completion(room)
+        return room
+
+    def _check_voting_completion(self, room: GameRoom) -> None:
+        active_players = [p for p in room.players if not p.is_kicked]
+        n_active = len(active_players)
+        if n_active <= 1:
+            return
+
+        expected_total_votes = n_active * (n_active - 1)
+        
+        total_votes = 0
+        against_counts = {p.id: 0 for p in active_players}
+
+        room_votes = getattr(room, 'votes', {})
+        for v_id, targets in room_votes.items():
+            for t_id, v_vote in targets.items():
+                # Only count active players voting for active opponent players
+                if any(p.id == v_id for p in active_players) and t_id in against_counts and v_id != t_id:
+                    total_votes += 1
+                    if v_vote == "against":
+                        against_counts[t_id] += 1
+
+        if total_votes >= expected_total_votes:
+            max_against = -1
+            kicked_id = None
+            for p_id, count in against_counts.items():
+                if count > max_against:
+                    max_against = count
+                    kicked_id = p_id
+
+            if kicked_id is not None:
+                for player in room.players:
+                    if player.id == kicked_id:
+                        player.is_kicked = True
+                        player.revealed_stats = ["profession", "phobia", "item", "health"]
+            # reset votes for the next round
+            room.votes = {}
+
     def build_room_view_for_player(self, room_code: str, viewer_id: str) -> dict:
         room = self.get_room(room_code)
         if room is None:

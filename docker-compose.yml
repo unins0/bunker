@@ -3,8 +3,8 @@ services:
     image: git.trashlab.qzz.io/unins0/bunker-backend:latest
     ports:
       - "8000:8000"
-    volumes:
-      - ./backend/data:/app/data
+    # volumes:
+    #   - ./backend/data:/app/data
     restart: unless-stopped
 
   frontend:
