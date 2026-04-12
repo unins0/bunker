@@ -30,6 +30,12 @@ jobs:
           DATE=$(date +'%Y-%m-%d')
           BRANCH=${{ forgejo.ref_name }}
 
+          if [ "$BRANCH" = "main" ]; then
+            TAG="latest"
+          else
+            TAG="$BRANCH"
+          fi
+
           echo "date=$DATE" >> $GITHUB_OUTPUT
           echo "tag=$TAG" >> $GITHUB_OUTPUT
 
