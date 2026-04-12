@@ -35,8 +35,8 @@ jobs:
             TAG="$BRANCH"
           fi
 
-          echo "date=$DATE" >> $FORGEJO_OUTPUT
-          echo "tag=$TAG" >> $FORGEJO_OUTPUT
+          echo "date=$DATE" >> $GITHUB_OUTPUT
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
 
       - name: Build and push Backend
         uses: docker/build-push-action@v5
