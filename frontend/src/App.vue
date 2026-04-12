@@ -5,7 +5,6 @@ type PublicPlayer = {
   id: string;
   name: string;
   is_host: boolean;
-  is_kicked: boolean;
   revealed_stats: Array<"profession" | "phobia" | "item" | "health">;
   stats: {
     profession: string | null;
@@ -19,7 +18,6 @@ type GameRoom = {
   room_code: string;
   status: "lobby" | "in_game" | "finished";
   players: PublicPlayer[];
-  votes: Record<string, Record<string, string>>;
 };
 
 const roomCode = ref("");
@@ -142,16 +140,6 @@ function revealStat(statName: "profession" | "phobia" | "item" | "health") {
   );
 }
 
-function voteOpponent(targetId: string, vote: "for" | "against") {
-  socket.value?.send(
-    JSON.stringify({
-      action: "vote",
-      target_id: targetId,
-      vote: vote,
-    })
-  );
-}
-
 function getMe() {
   return currentRoom.value?.players.find((player) => player.id === selfPlayerId.value) ?? null;
 }
@@ -216,10 +204,7 @@ function getMe() {
               :key="player.id"
               class="flex items-center justify-between rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2"
             >
-              <span>
-                <span v-if="player.is_kicked" class="text-red-500 line-through mr-2">Eliminated</span>
-                {{ player.name }}
-              </span>
+              <span>{{ player.name }}</span>
               <span
                 v-if="player.is_host"
                 class="rounded border border-emerald-700 bg-emerald-900/40 px-2 py-0.5 text-xs uppercase tracking-wide text-emerald-300"
@@ -238,87 +223,31 @@ function getMe() {
           Start Game
         </button>
 
-        <div v-if="currentRoom?.status === 'in_game'" class="mt-4">
-          <!-- Reveal Table -->
-          <div class="mb-4 overflow-x-auto rounded-md border border-zinc-800 bg-zinc-900/60 p-4">
-            <h3 class="mb-4 text-xs uppercase tracking-[0.3em] text-zinc-500">Reveal Table</h3>
-            <table class="w-full text-left text-sm">
-              <thead>
-                <tr class="border-b border-zinc-800/50 text-zinc-400">
-                  <th class="pb-2 font-normal">Player</th>
-                  <th class="pb-2 font-normal">Profession</th>
-                  <th class="pb-2 font-normal">Phobia</th>
-                  <th class="pb-2 font-normal">Item</th>
-                  <th class="pb-2 font-normal">Health</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-zinc-800/50">
-                <tr v-for="player in currentRoom?.players" :key="player.id" :class="{ 'opacity-50 line-through text-red-400': player.is_kicked }">
-                  <td class="py-2">{{ player.name }}</td>
-                  <td class="py-2">{{ player.stats?.profession ?? "-" }}</td>
-                  <td class="py-2">{{ player.stats?.phobia ?? "-" }}</td>
-                  <td class="py-2">{{ player.stats?.item ?? "-" }}</td>
-                  <td class="py-2">{{ player.stats?.health ?? "-" }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- My Stats Controls -->
-          <div v-if="getMe()?.stats && !getMe()?.is_kicked" class="grid grid-cols-1 gap-2 mb-4">
-            <button
-              class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
-              @click="revealStat('profession')"
-            >
-              Profession: {{ getMe()?.stats?.profession ?? "-" }}
-            </button>
-            <button
-              class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
-              @click="revealStat('phobia')"
-            >
-              Phobia: {{ getMe()?.stats?.phobia ?? "-" }}
-            </button>
-            <button
-              class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
-              @click="revealStat('item')"
-            >
-              Item: {{ getMe()?.stats?.item ?? "-" }}
-            </button>
-            <button
-              class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
-              @click="revealStat('health')"
-            >
-              Health: {{ getMe()?.stats?.health ?? "-" }}
-            </button>
-          </div>
-
-          <!-- Voting Area -->
-          <div v-if="getMe() && !getMe()?.is_kicked" class="rounded-md border border-zinc-800 bg-zinc-900/60 p-4 mt-4">
-            <h3 class="mb-4 text-xs uppercase tracking-[0.3em] text-zinc-500">Voting</h3>
-            <div
-              v-for="opponent in currentRoom?.players.filter(p => !p.is_kicked && p.id !== selfPlayerId)"
-              :key="opponent.id"
-              class="flex items-center justify-between border-b border-zinc-800/50 py-2 last:border-0"
-            >
-              <span class="text-sm">{{ opponent.name }}</span>
-              <div class="flex gap-2">
-                <button
-                  :class="currentRoom?.votes?.[selfPlayerId]?.[opponent.id] === 'for' ? 'bg-emerald-900/50 border-emerald-700 text-emerald-400' : 'bg-zinc-950/40 border-zinc-800 text-zinc-400'"
-                  class="rounded border px-3 py-1 text-xs uppercase tracking-wider transition hover:bg-zinc-800"
-                  @click="voteOpponent(opponent.id, 'for')"
-                >
-                  За
-                </button>
-                <button
-                  :class="currentRoom?.votes?.[selfPlayerId]?.[opponent.id] === 'against' ? 'bg-red-900/50 border-red-700 text-red-400' : 'bg-zinc-950/40 border-zinc-800 text-zinc-400'"
-                  class="rounded border px-3 py-1 text-xs uppercase tracking-wider transition hover:bg-zinc-800"
-                  @click="voteOpponent(opponent.id, 'against')"
-                >
-                  Против
-                </button>
-              </div>
-            </div>
-          </div>
+        <div v-if="currentRoom?.status === 'in_game' && getMe()?.stats" class="mt-4 grid grid-cols-1 gap-2">
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('profession')"
+          >
+            Profession: {{ getMe()?.stats?.profession ?? "Hidden" }}
+          </button>
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('phobia')"
+          >
+            Phobia: {{ getMe()?.stats?.phobia ?? "Hidden" }}
+          </button>
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('item')"
+          >
+            Item: {{ getMe()?.stats?.item ?? "Hidden" }}
+          </button>
+          <button
+            class="rounded border border-zinc-700 bg-zinc-900 px-4 py-3 text-left text-sm transition hover:bg-zinc-800"
+            @click="revealStat('health')"
+          >
+            Health: {{ getMe()?.stats?.health ?? "Hidden" }}
+          </button>
         </div>
 
         <button
