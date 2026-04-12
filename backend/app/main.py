@@ -1,10 +1,11 @@
+from collections import defaultdict
+from typing import DefaultDict
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .models import CreateRoomResponse
 from .room_manager import RoomManager
-from collections import defaultdict
-from typing import DefaultDict
 
 
 app = FastAPI(title="Bunker API", version="0.1.0")
@@ -31,6 +32,7 @@ class WebSocketManager:
     async def send_to(self, websocket: WebSocket, message: dict) -> None:
         await websocket.send_json(message)
 
+
 websocket_manager = WebSocketManager()
 
 app.add_middleware(
@@ -56,7 +58,7 @@ async def create_room() -> CreateRoomResponse:
 @app.websocket("/ws")
 async def game_socket(websocket: WebSocket) -> None:
     room_code: str | None = None
-    player_id: str | None = None
+    joined_player_id: str | None = None
     try:
         await websocket.accept()
 
@@ -78,17 +80,14 @@ async def game_socket(websocket: WebSocket) -> None:
             return
 
         try:
-            if resume_id:
-                room, player = room_manager.resume_player(join_room_code, name, resume_id)
-            else:
-                room, player = room_manager.add_player(join_room_code, name)
+            room, player = room_manager.join_or_resume(join_room_code, name, resume_id or None)
         except ValueError as error:
             await websocket.send_json({"event": "error", "message": str(error)})
             await websocket.close()
             return
 
         room_code = join_room_code
-        player_id = player.id
+        joined_player_id = player.id
         websocket_manager.register(room_code, websocket)
         connection_player_ids[websocket] = player.id
 
@@ -98,6 +97,7 @@ async def game_socket(websocket: WebSocket) -> None:
         while True:
             message = await websocket.receive_json()
             action = message.get("action")
+            player_id = joined_player_id
 
             if action == "start_game":
                 try:
@@ -117,19 +117,63 @@ async def game_socket(websocket: WebSocket) -> None:
                 continue
 
             if action == "leave_room":
-                updated_room = room_manager.remove_player(room_code, player_id)
-                if updated_room is not None:
-                    await broadcast_personalized_room_state(room_code)
+                room_manager.mark_left(room_code, player_id)
+                await broadcast_personalized_room_state(room_code)
                 websocket_manager.disconnect(room_code, websocket)
                 connection_player_ids.pop(websocket, None)
                 await websocket.close()
                 return
 
+            if action == "kick_player":
+                target_raw = message.get("target_id")
+                target_id = str(target_raw).strip() if target_raw else ""
+                try:
+                    room_manager.kick_player(room_code, player_id, target_id)
+                    await close_connections_for_player(room_code, target_id)
+                    await broadcast_personalized_room_state(room_code)
+                except ValueError as error:
+                    await websocket.send_json({"event": "error", "message": str(error)})
+                continue
+
+            if action == "start_vote":
+                target_raw = message.get("target_id")
+                target_id = str(target_raw).strip() if target_raw else ""
+                try:
+                    room_manager.start_vote(room_code, player_id, target_id)
+                    await broadcast_personalized_room_state(room_code)
+                except ValueError as error:
+                    await websocket.send_json({"event": "error", "message": str(error)})
+                continue
+
+            if action == "cast_vote":
+                choice = str(message.get("vote", "")).lower()
+                try:
+                    room_manager.cast_vote(room_code, player_id, choice)
+                    await broadcast_personalized_room_state(room_code)
+                except ValueError as error:
+                    await websocket.send_json({"event": "error", "message": str(error)})
+                continue
+
             await websocket.send_json({"event": "error", "message": "Неизвестное действие"})
     except WebSocketDisconnect:
+        if room_code is not None and joined_player_id is not None:
+            room_manager.mark_disconnected(room_code, joined_player_id)
+            await broadcast_personalized_room_state(room_code)
         if room_code is not None:
             websocket_manager.disconnect(room_code, websocket)
-            connection_player_ids.pop(websocket, None)
+        connection_player_ids.pop(websocket, None)
+
+
+async def close_connections_for_player(room_code: str, player_id: str) -> None:
+    for connection in list(websocket_manager._room_connections.get(room_code, [])):
+        if connection_player_ids.get(connection) != player_id:
+            continue
+        try:
+            await connection.close()
+        except Exception:
+            pass
+        websocket_manager.disconnect(room_code, connection)
+        connection_player_ids.pop(connection, None)
 
 
 async def broadcast_personalized_room_state(room_code: str) -> None:
@@ -150,4 +194,3 @@ async def broadcast_personalized_room_state(room_code: str) -> None:
         except Exception:
             websocket_manager.disconnect(room_code, connection)
             connection_player_ids.pop(connection, None)
-
