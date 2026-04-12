@@ -65,4 +65,4 @@ server:
 
 ## data
 
-json lists under `backend/data/`. missing file → small ru fallback in code.
+json lists under `backend/data/` (each file must exist and contain a non-empty JSON array).

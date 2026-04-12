@@ -14,19 +14,6 @@ from .stat_keys import DATA_FILES, STAT_KEYS, STAT_KEY_SET, StatName
 ROOM_CODE_LENGTH = 5
 ROOM_CODE_ALPHABET = string.ascii_uppercase + string.digits
 
-_FALLBACKS: dict[str, list[str]] = {
-    "sex_age": ["М, 22", "Ж, 35", "М, 41", "Ж, 19", "М, 28", "Ж, 47", "М, 33", "Ж, 26", "М, 55", "Ж, 31", "М, 24", "Ж, 39"],
-    "gender": ["Мужчина", "Женщина", "Небинарный", "Транс-мужчина", "Транс-женщина", "Агендер", "Другое"],
-    "body_type": ["Худощавый", "Нормостеник", "Крепкий", "Плотный", "Высокий", "Низкий", "Атлетичный", "Хрупкий", "Широкоплечий"],
-    "profession": ["Инженер", "Врач", "Повар", "Учитель", "Сварщик", "Программист", "Фермер", "Водитель", "Электрик", "Пожарный"],
-    "health": ["Здоров", "Астма", "Аллергия", "Гипертония", "Диабет", "Близорукость", "Мигрень", "Идеально"],
-    "hobby": ["Шахматы", "Рыбалка", "Гитара", "Бег", "Чтение", "Вязание", "Фотография", "Садоводство", "Настолки", "Кулинария"],
-    "phobia": ["Высота", "Закрытое пространство", "Пауки", "Тьма", "Вода", "Толпа", "Клоуны", "Собаки", "Гром", "Кровь"],
-    "large_inventory": ["Генератор", "Радиостанция", "Лодка", "Мотоцикл", "Сейф", "Телескоп", "Станок", "Пианино", "Морозильник"],
-    "backpack": ["Аптечка", "Верёвка", "Фонарь", "Нож", "Компас", "Фильтр воды", "Спички", "Палатка", "Рация", "Мультитул"],
-    "extra_info": ["Бывший военный", "Знает 3 языка", "Веган", "Курит", "Не пьёт", "Паникёр", "Хладнокровный", "Верующий", "Атеист"],
-}
-
 
 class RoomManager:
     def __init__(self) -> None:
@@ -35,7 +22,7 @@ class RoomManager:
         self._pools: dict[str, list[str]] = {}
         for key in STAT_KEYS:
             path = data_dir / DATA_FILES[key]
-            self._pools[key] = self._load_data(path, _FALLBACKS[key])
+            self._pools[key] = self._load_data(path)
 
     def create_room(self) -> GameRoom:
         room_code = self._generate_unique_room_code()
@@ -320,13 +307,13 @@ class RoomManager:
                 return
 
     @staticmethod
-    def _load_data(path: Path, fallback: list[str]) -> list[str]:
+    def _load_data(path: Path) -> list[str]:
         if not path.exists():
-            return fallback
+            raise FileNotFoundError(f"Файл данных не найден: {path}")
         with path.open("r", encoding="utf-8") as file:
             data = json.load(file)
         if not isinstance(data, list) or len(data) == 0:
-            return fallback
+            raise ValueError(f"Ожидался непустой JSON-массив строк в {path}")
         return [str(item) for item in data]
 
     def _generate_unique_room_code(self) -> str:
