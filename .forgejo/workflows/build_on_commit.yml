@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - dev
+      - dark-night
   workflow_dispatch:
 
 jobs:
@@ -27,7 +28,7 @@ jobs:
         id: vars
         run: |
           DATE=$(date +'%Y-%m-%d')
-          BRANCH=${{ forgejo.ref_name }}
+          TAG=${{ forgejo.ref_name }}
 
           if [ "$BRANCH" = "main" ]; then
             TAG="latest"
