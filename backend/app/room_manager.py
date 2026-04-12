@@ -140,11 +140,11 @@ class RoomManager:
         if target is None:
             raise ValueError("Игрок не найден")
         target.presence = "kicked"
-        if room.active_vote and room.active_vote.target_id == target_id:
+        if room.active_vote:
             room.active_vote = None
         return room
 
-    def start_vote(self, room_code: str, requester_id: str, target_id: str) -> GameRoom:
+    def start_vote(self, room_code: str, requester_id: str) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
             raise ValueError("Комната не найдена")
@@ -153,16 +153,15 @@ class RoomManager:
         host = next((p for p in room.players if p.is_host), None)
         if host is None or host.id != requester_id:
             raise ValueError("Только хост может начать голосование")
-        target = next((p for p in room.players if p.id == target_id), None)
-        if target is None:
-            raise ValueError("Игрок не найден")
-        if target.is_observer:
-            raise ValueError("Нельзя голосовать за наблюдателя")
-        if target.presence != "online":
-            raise ValueError("Нельзя голосовать за игрока без соединения")
-        if target_id == requester_id:
-            raise ValueError("Нельзя начать голосование против себя")
+        if room.active_vote is not None:
+            raise ValueError("Голосование уже идет")
 
+        candidates = [p.id for p in room.players if not p.is_observer and p.presence != "kicked"]
+
+        if len(candidates) < 2:
+            raise ValueError("Недостаточно игроков для голосования")
+
+        target_id = candidates[0]
         eligible = [
             p.id for p in room.players if p.id != target_id and p.presence == "online" and not p.is_observer
         ]
@@ -170,7 +169,13 @@ class RoomManager:
         if len(eligible) == 0:
             raise ValueError("Нет игроков, которые могут голосовать")
 
-        room.active_vote = ActiveVote(target_id=target_id, eligible_voter_ids=eligible, votes={})
+        room.active_vote = ActiveVote(
+            candidates=candidates,
+            current_index=0,
+            results={c: 0 for c in candidates},
+            eligible_voter_ids=eligible,
+            votes={}
+        )
         return room
 
     def cast_vote(self, room_code: str, voter_id: str, choice: str) -> GameRoom:
@@ -184,7 +189,8 @@ class RoomManager:
         if voter_id not in vote.eligible_voter_ids:
             raise ValueError("Вы не участвуете в этом голосовании")
 
-        if voter_id == vote.target_id:
+        target_id = vote.candidates[vote.current_index]
+        if voter_id == target_id:
             raise ValueError("Цель голосования не голосует")
 
         if choice not in ("yes", "no"):
@@ -193,23 +199,69 @@ class RoomManager:
         vote.votes[voter_id] = cast(Literal["yes", "no"], choice)
 
         if len(vote.votes) >= len(vote.eligible_voter_ids):
-            self._finish_vote(room)
+            self._advance_vote(room)
         return room
 
-    def _finish_vote(self, room: GameRoom) -> None:
+    def _advance_vote(self, room: GameRoom) -> None:
         vote = room.active_vote
         if vote is None:
             return
+        
+        # Tally yes votes for current target
+        target_id = vote.candidates[vote.current_index]
         yes_count = sum(1 for v in vote.votes.values() if v == "yes")
-        no_count = sum(1 for v in vote.votes.values() if v == "no")
-        target = next((p for p in room.players if p.id == vote.target_id), None)
-        if target is not None and yes_count > no_count:
-            for key in STAT_KEYS:
-                typed = cast(StatName, key)
-                if typed not in target.revealed_stats:
-                    target.revealed_stats.append(typed)
-            target.is_observer = True
+        vote.results[target_id] += yes_count
+
+        vote.current_index += 1
+
+        # Check if session is over
+        if vote.current_index >= len(vote.candidates):
+            self._finish_voting_session(room)
+            return
+        
+        # Setup next stage
+        next_target = vote.candidates[vote.current_index]
+        eligible = [
+            p.id for p in room.players if p.id != next_target and p.presence == "online" and not p.is_observer
+        ]
+        
+        # If no one is eligible (e.g. everyone disconnected), skip or auto-advance
+        if not eligible:
+            self._advance_vote(room)
+            return
+
+        vote.eligible_voter_ids = eligible
+        vote.votes = {}
+
+    def _finish_voting_session(self, room: GameRoom) -> None:
+        vote = room.active_vote
+        if vote is None:
+            return
+        
+        results = vote.results
+        if not results:
+            room.active_vote = None
+            return
+
+        max_votes = max(results.values())
+        # Find all candidates with max_votes
+        losers = [c for c, v in results.items() if v == max_votes]
+        
+        # Kick the first one with max votes
+        if max_votes > 0 and len(losers) > 0:
+            target_id = losers[0]
+            target = next((p for p in room.players if p.id == target_id), None)
+            if target is not None:
+                for key in STAT_KEYS:
+                    typed = cast(StatName, key)
+                    if typed not in target.revealed_stats:
+                        target.revealed_stats.append(typed)
+                target.is_observer = True
+                target.presence = "kicked"
+                
         room.active_vote = None
+
+
 
     def start_game(self, room_code: str, requester_id: str) -> GameRoom:
         room = self.get_room(room_code)

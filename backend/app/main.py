@@ -136,10 +136,8 @@ async def game_socket(websocket: WebSocket) -> None:
                 continue
 
             if action == "start_vote":
-                target_raw = message.get("target_id")
-                target_id = str(target_raw).strip() if target_raw else ""
                 try:
-                    room_manager.start_vote(room_code, player_id, target_id)
+                    room_manager.start_vote(room_code, player_id)
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
