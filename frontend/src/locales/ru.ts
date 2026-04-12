@@ -19,7 +19,7 @@ export const ru = {
   startGame: "Начать игру",
   leave: "Выйти",
   myCards: "Мои карты",
-  hidden: "Скрыто",
+  hidden: "-",
   dash: "—",
   tableTitle: "Таблица раскрытий",
   tablePlayer: "Имя (как при входе)",
