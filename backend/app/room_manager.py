@@ -5,9 +5,9 @@ import random
 import string
 import uuid
 from pathlib import Path
-from typing import Dict, cast
+from typing import Dict, Literal, cast
 
-from .models import GameRoom, PlayerStats, PublicPlayer
+from .models import ActiveVote, GameRoom, PlayerStats, PublicPlayer
 from .stat_keys import DATA_FILES, STAT_KEYS, STAT_KEY_SET, StatName
 
 
@@ -46,6 +46,33 @@ class RoomManager:
     def get_room(self, room_code: str) -> GameRoom | None:
         return self.rooms.get(room_code.upper())
 
+    def join_or_resume(self, room_code: str, name: str, resume_id: str | None) -> tuple[GameRoom, PublicPlayer]:
+        room = self.get_room(room_code)
+        if room is None:
+            raise ValueError("Комната не найдена")
+
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Имя игрока не может быть пустым")
+
+        short_name = clean_name[:32]
+
+        if resume_id and resume_id.strip():
+            return self.resume_player(room_code, clean_name, resume_id.strip())
+
+        for player in room.players:
+            if player.name != short_name:
+                continue
+            if player.presence == "online":
+                raise ValueError("Этот ник уже занят игроком в сети")
+            if player.presence in ("disconnected", "left"):
+                player.presence = "online"
+                return room, player
+            if player.presence == "kicked":
+                raise ValueError("Вход в комнату для этого ника закрыт")
+
+        return self.add_player(room_code, clean_name)
+
     def add_player(self, room_code: str, name: str) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
@@ -55,10 +82,15 @@ class RoomManager:
         if not clean_name:
             raise ValueError("Имя игрока не может быть пустым")
 
+        short_name = clean_name[:32]
+        if any(p.name == short_name and p.presence == "online" for p in room.players):
+            raise ValueError("Этот ник уже занят игроком в сети")
+
         player = PublicPlayer(
             id=uuid.uuid4().hex[:8],
-            name=clean_name[:32],
+            name=short_name,
             is_host=len(room.players) == 0,
+            presence="online",
         )
         room.players.append(player)
         return room, player
@@ -75,21 +107,122 @@ class RoomManager:
         pid = player_id.strip()
         for player in room.players:
             if player.id == pid and player.name == clean_name[:32]:
+                if player.presence == "kicked":
+                    raise ValueError("Вход в комнату для этого ника закрыт")
+                player.presence = "online"
                 return room, player
 
-        raise ValueError("Сессия не найдена. Войдите заново.")
+        raise ValueError("Сессия не найдена. Проверьте ник или войдите как новый игрок.")
 
-    def remove_player(self, room_code: str, player_id: str) -> GameRoom | None:
+    def mark_disconnected(self, room_code: str, player_id: str) -> GameRoom | None:
         room = self.get_room(room_code)
         if room is None:
             return None
-
-        room.players = [player for player in room.players if player.id != player_id]
-        if room.players:
-            room.players[0].is_host = True
-            for player in room.players[1:]:
-                player.is_host = False
+        player = next((p for p in room.players if p.id == player_id), None)
+        if player is None:
+            return room
+        if player.presence in ("kicked", "left"):
+            return room
+        if player.presence == "online":
+            player.presence = "disconnected"
         return room
+
+    def mark_left(self, room_code: str, player_id: str) -> GameRoom | None:
+        room = self.get_room(room_code)
+        if room is None:
+            return None
+        player = next((p for p in room.players if p.id == player_id), None)
+        if player is None:
+            return room
+        player.presence = "left"
+        if player.is_host:
+            player.is_host = False
+            self._assign_host(room, exclude_id=player_id)
+        return room
+
+    def kick_player(self, room_code: str, requester_id: str, target_id: str) -> GameRoom:
+        room = self.get_room(room_code)
+        if room is None:
+            raise ValueError("Комната не найдена")
+        host = next((p for p in room.players if p.is_host), None)
+        if host is None or host.id != requester_id:
+            raise ValueError("Только хост может исключить игрока")
+        if target_id == requester_id:
+            raise ValueError("Нельзя исключить себя")
+        target = next((p for p in room.players if p.id == target_id), None)
+        if target is None:
+            raise ValueError("Игрок не найден")
+        target.presence = "kicked"
+        if room.active_vote and room.active_vote.target_id == target_id:
+            room.active_vote = None
+        return room
+
+    def start_vote(self, room_code: str, requester_id: str, target_id: str) -> GameRoom:
+        room = self.get_room(room_code)
+        if room is None:
+            raise ValueError("Комната не найдена")
+        if room.status != "in_game":
+            raise ValueError("Голосование доступно только во время игры")
+        host = next((p for p in room.players if p.is_host), None)
+        if host is None or host.id != requester_id:
+            raise ValueError("Только хост может начать голосование")
+        target = next((p for p in room.players if p.id == target_id), None)
+        if target is None:
+            raise ValueError("Игрок не найден")
+        if target.is_observer:
+            raise ValueError("Нельзя голосовать за наблюдателя")
+        if target.presence != "online":
+            raise ValueError("Нельзя голосовать за игрока без соединения")
+        if target_id == requester_id:
+            raise ValueError("Нельзя начать голосование против себя")
+
+        eligible = [
+            p.id for p in room.players if p.id != target_id and p.presence == "online" and not p.is_observer
+        ]
+
+        if len(eligible) == 0:
+            raise ValueError("Нет игроков, которые могут голосовать")
+
+        room.active_vote = ActiveVote(target_id=target_id, eligible_voter_ids=eligible, votes={})
+        return room
+
+    def cast_vote(self, room_code: str, voter_id: str, choice: str) -> GameRoom:
+        room = self.get_room(room_code)
+        if room is None:
+            raise ValueError("Комната не найдена")
+        vote = room.active_vote
+        if vote is None:
+            raise ValueError("Сейчас нет голосования")
+
+        if voter_id not in vote.eligible_voter_ids:
+            raise ValueError("Вы не участвуете в этом голосовании")
+
+        if voter_id == vote.target_id:
+            raise ValueError("Цель голосования не голосует")
+
+        if choice not in ("yes", "no"):
+            raise ValueError("Некорректный голос")
+
+        vote.votes[voter_id] = cast(Literal["yes", "no"], choice)
+
+        if len(vote.votes) >= len(vote.eligible_voter_ids):
+            self._finish_vote(room)
+        return room
+
+    def _finish_vote(self, room: GameRoom) -> None:
+        vote = room.active_vote
+        if vote is None:
+            return
+        yes_count = sum(1 for v in vote.votes.values() if v == "yes")
+        no_count = sum(1 for v in vote.votes.values() if v == "no")
+        target = next((p for p in room.players if p.id == vote.target_id), None)
+        if target is not None and yes_count > no_count:
+            for key in STAT_KEYS:
+                typed = cast(StatName, key)
+                if typed not in target.revealed_stats:
+                    target.revealed_stats.append(typed)
+            target.is_observer = True
+        room.active_vote = None
 
     def start_game(self, room_code: str, requester_id: str) -> GameRoom:
         room = self.get_room(room_code)
@@ -97,12 +230,19 @@ class RoomManager:
             raise ValueError("Комната не найдена")
         if room.status != "lobby":
             raise ValueError("Игра уже начата")
-        if len(room.players) < 2:
-            raise ValueError("Нужно минимум 2 игрока")
+
+        online_players = [p for p in room.players if p.presence == "online" and not p.is_observer]
+        if len(online_players) < 2:
+            raise ValueError("Нужно минимум 2 игрока в сети")
 
         host = next((player for player in room.players if player.is_host), None)
         if host is None or host.id != requester_id:
             raise ValueError("Только хост может начать игру")
+        if host.presence != "online" or host.is_observer:
+            raise ValueError("Хост должен быть в сети")
+
+        for p in room.players:
+            p.is_observer = False
 
         count = len(room.players)
         for key in STAT_KEYS:
@@ -117,6 +257,7 @@ class RoomManager:
             player.revealed_stats = []
 
         room.status = "in_game"
+        room.active_vote = None
         return room
 
     def reveal_stat(self, room_code: str, player_id: str, stat_name: str) -> GameRoom:
@@ -131,6 +272,8 @@ class RoomManager:
         player = next((value for value in room.players if value.id == player_id), None)
         if player is None:
             raise ValueError("Игрок не найден")
+        if player.is_observer:
+            raise ValueError("Наблюдатель не может раскрывать характеристики")
         if player.stats is None:
             raise ValueError("У игрока нет характеристик")
 
@@ -153,10 +296,28 @@ class RoomManager:
                 continue
             if is_self:
                 continue
+            if player_payload.get("is_observer"):
+                continue
             for stat_key in list(stats.keys()):
                 if stat_key not in revealed_stats:
                     stats[stat_key] = None
         return payload
+
+    def _assign_host(self, room: GameRoom, exclude_id: str | None = None) -> None:
+        for player in room.players:
+            if player.id != exclude_id and player.presence == "online":
+                player.is_host = True
+                for other in room.players:
+                    if other.id != player.id:
+                        other.is_host = False
+                return
+        for player in room.players:
+            if player.id != exclude_id:
+                player.is_host = True
+                for other in room.players:
+                    if other.id != player.id:
+                        other.is_host = False
+                return
 
     @staticmethod
     def _load_data(path: Path, fallback: list[str]) -> list[str]:

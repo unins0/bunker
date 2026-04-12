@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { STAT_ORDER, type StatKey } from "./constants/stats";
 import { LOCALE_STORAGE_KEY, locales, type LocaleCode } from "./locales";
 
@@ -13,7 +13,7 @@ type StoredSession = {
 
 function readStoredSession(): StoredSession | null {
   try {
-    const raw = sessionStorage.getItem(BUNKER_SESSION_KEY);
+    const raw = localStorage.getItem(BUNKER_SESSION_KEY);
     if (!raw) {
       return null;
     }
@@ -28,11 +28,11 @@ function readStoredSession(): StoredSession | null {
 }
 
 function writeStoredSession(session: StoredSession) {
-  sessionStorage.setItem(BUNKER_SESSION_KEY, JSON.stringify(session));
+  localStorage.setItem(BUNKER_SESSION_KEY, JSON.stringify(session));
 }
 
 function clearStoredSession() {
-  sessionStorage.removeItem(BUNKER_SESSION_KEY);
+  localStorage.removeItem(BUNKER_SESSION_KEY);
 }
 
 function readLocale(): LocaleCode {
@@ -51,10 +51,20 @@ const helpOpen = ref<{ title: string; body: string } | null>(null);
 
 type PlayerStats = Record<StatKey, string | null>;
 
+type Presence = "online" | "disconnected" | "left" | "kicked";
+
+type ActiveVote = {
+  target_id: string;
+  eligible_voter_ids: string[];
+  votes: Record<string, "yes" | "no">;
+};
+
 type PublicPlayer = {
   id: string;
   name: string;
   is_host: boolean;
+  presence: Presence;
+  is_observer: boolean;
   revealed_stats: StatKey[];
   stats: PlayerStats | null;
 };
@@ -63,6 +73,7 @@ type GameRoom = {
   room_code: string;
   status: "lobby" | "in_game" | "finished";
   players: PublicPlayer[];
+  active_vote: ActiveVote | null;
 };
 
 const roomCode = ref("");
@@ -76,6 +87,23 @@ const intentionalLeave = ref(false);
 const currentRoom = ref<GameRoom | null>(null);
 const socket = ref<WebSocket | null>(null);
 const selfPlayerId = ref("");
+const inviteCopied = ref(false);
+
+onMounted(() => {
+  const params = new URLSearchParams(window.location.search);
+  const fromLink = params.get("room");
+  if (fromLink) {
+    roomCode.value = fromLink.trim().toUpperCase().slice(0, 5);
+  }
+});
+
+watch([connected, () => currentRoom.value?.room_code], ([c, code]) => {
+  if (c && code) {
+    const u = new URL(window.location.href);
+    u.searchParams.set("room", code);
+    window.history.replaceState({}, "", u.toString());
+  }
+});
 
 const apiBaseUrl = window.location.origin;
 const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -98,6 +126,88 @@ function openPhobiaHelp(cardText: string) {
 
 function closeHelp() {
   helpOpen.value = null;
+}
+
+function formatPresence(player: PublicPlayer): string {
+  const m = t.value;
+  const presence = player.presence ?? "online";
+  if (presence === "kicked") {
+    return m.presenceKicked;
+  }
+  if (presence === "left") {
+    return m.presenceLeft;
+  }
+  if (presence === "disconnected") {
+    return player.is_observer ? `${m.observerRole} · ${m.presenceDisconnected}` : m.presenceDisconnected;
+  }
+  return player.is_observer ? m.observerRole : m.presenceOnline;
+}
+
+async function copyRoomInviteLink(code: string) {
+  const trimmed = code.trim().toUpperCase().slice(0, 5);
+  if (!trimmed) {
+    return;
+  }
+  const u = new URL(window.location.href);
+  u.searchParams.set("room", trimmed);
+  const text = u.toString();
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch {
+      error.value = t.value.copyFailed;
+      return;
+    }
+  }
+  inviteCopied.value = true;
+  window.setTimeout(() => {
+    inviteCopied.value = false;
+  }, 2000);
+}
+
+function kickPlayer(targetId: string) {
+  socket.value?.send(JSON.stringify({ action: "kick_player", target_id: targetId }));
+}
+
+function startVote(targetId: string) {
+  socket.value?.send(JSON.stringify({ action: "start_vote", target_id: targetId }));
+}
+
+function castVote(vote: "yes" | "no") {
+  socket.value?.send(JSON.stringify({ action: "cast_vote", vote }));
+}
+
+function voteTargetName(): string {
+  const vote = currentRoom.value?.active_vote;
+  if (!vote) {
+    return "";
+  }
+  return currentRoom.value?.players.find((p) => p.id === vote.target_id)?.name ?? "";
+}
+
+function isEligibleVoter(): boolean {
+  const vote = currentRoom.value?.active_vote;
+  if (!vote || !selfPlayerId.value) {
+    return false;
+  }
+  return vote.eligible_voter_ids.includes(selfPlayerId.value);
+}
+
+function myVote(): "yes" | "no" | null {
+  const vote = currentRoom.value?.active_vote;
+  if (!vote || !selfPlayerId.value) {
+    return null;
+  }
+  return vote.votes[selfPlayerId.value] ?? null;
 }
 
 async function createRoom() {
@@ -182,7 +292,22 @@ function openWebSocket(code: string, name: string, resumePlayerId?: string) {
     }
 
     if (data.event === "room_state_update") {
-      currentRoom.value = data.payload;
+      const raw = data.payload;
+      currentRoom.value = {
+        ...raw,
+        active_vote: raw.active_vote ?? null,
+        players: raw.players.map(
+          (pl): PublicPlayer => ({
+            id: pl.id,
+            name: pl.name,
+            is_host: pl.is_host,
+            presence: (pl as { presence?: Presence }).presence ?? "online",
+            is_observer: Boolean((pl as { is_observer?: boolean }).is_observer),
+            revealed_stats: pl.revealed_stats,
+            stats: pl.stats,
+          }),
+        ),
+      };
     }
   };
 
@@ -215,11 +340,15 @@ function joinByCode() {
 
 function reconnectNow() {
   const session = readStoredSession();
-  if (!session) {
-    awaitingReconnect.value = false;
+  if (session) {
+    openWebSocket(session.roomCode, session.playerName, session.playerId);
     return;
   }
-  openWebSocket(session.roomCode, session.playerName, session.playerId);
+  if (roomCode.value.trim() && playerName.value.trim()) {
+    openWebSocket(roomCode.value, playerName.value);
+    return;
+  }
+  awaitingReconnect.value = false;
 }
 
 function cancelReconnect() {
@@ -261,6 +390,25 @@ function getMe() {
   return currentRoom.value?.players.find((player) => player.id === selfPlayerId.value) ?? null;
 }
 
+function canHostKick(player: PublicPlayer): boolean {
+  const me = getMe();
+  if (!me?.is_host || player.id === me.id) {
+    return false;
+  }
+  return player.presence === "online";
+}
+
+function canHostStartVoteAgainst(player: PublicPlayer): boolean {
+  const me = getMe();
+  if (!me?.is_host || currentRoom.value?.status !== "in_game" || currentRoom.value?.active_vote) {
+    return false;
+  }
+  if (player.id === me.id || player.presence !== "online" || player.is_observer) {
+    return false;
+  }
+  return true;
+}
+
 function statLabel(key: StatKey): string {
   return t.value.stats[key] ?? key;
 }
@@ -292,6 +440,9 @@ function isRevealed(player: PublicPlayer, key: StatKey): boolean {
 function canRevealSelf(key: StatKey): boolean {
   const me = getMe();
   if (!me?.stats || currentRoom.value?.status !== "in_game") {
+    return false;
+  }
+  if (me.is_observer || me.presence !== "online") {
     return false;
   }
   return !isRevealed(me, key);
@@ -407,19 +558,30 @@ function showRevealedLabel(key: StatKey): boolean {
               class="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm tracking-wide outline-none placeholder:text-zinc-600 focus:border-zinc-500"
             />
 
-            <div class="flex gap-2">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-stretch">
               <input
                 v-model="roomCode"
                 maxlength="5"
                 :placeholder="t.roomCode"
                 class="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-3 text-sm uppercase tracking-widest outline-none placeholder:text-zinc-600 focus:border-zinc-500"
               />
-              <button
-                class="rounded border border-zinc-700 bg-zinc-800 px-4 py-3 text-sm uppercase tracking-wider transition hover:bg-zinc-700"
-                @click="joinByCode"
-              >
-                {{ t.join }}
-              </button>
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="rounded border border-zinc-700 bg-zinc-800 px-4 py-3 text-sm uppercase tracking-wider transition hover:bg-zinc-700"
+                  @click="joinByCode"
+                >
+                  {{ t.join }}
+                </button>
+                <button
+                  v-if="roomCode.trim()"
+                  type="button"
+                  class="rounded border border-emerald-800 bg-emerald-950/40 px-4 py-3 text-sm uppercase tracking-wider text-emerald-200/90 transition hover:bg-emerald-950/60"
+                  @click="copyRoomInviteLink(roomCode)"
+                >
+                  {{ inviteCopied ? t.inviteCopied : t.invite }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -431,9 +593,19 @@ function showRevealedLabel(key: StatKey): boolean {
 
         <template v-else>
           <p class="mb-2 text-xs uppercase tracking-[0.35em] text-zinc-500">{{ t.lobby }}</p>
-          <h2 class="mb-6 text-3xl font-semibold">
+          <h2 class="mb-3 text-3xl font-semibold">
             {{ t.room }} <span class="tracking-widest">{{ currentRoom?.room_code }}</span>
           </h2>
+          <div class="mb-6 flex max-w-xl flex-wrap items-center gap-2">
+            <button
+              type="button"
+              class="rounded border border-emerald-800 bg-emerald-950/40 px-3 py-2 text-xs uppercase tracking-wider text-emerald-200/90 transition hover:bg-emerald-950/60"
+              @click="copyRoomInviteLink(currentRoom?.room_code ?? '')"
+            >
+              {{ inviteCopied ? t.inviteCopied : t.invite }}
+            </button>
+            <span class="text-xs text-zinc-500">{{ t.inviteHint }}</span>
+          </div>
 
           <div class="rounded-md border border-zinc-800 bg-zinc-900/60 p-5">
             <p class="mb-4 text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.players }}</p>
@@ -441,15 +613,28 @@ function showRevealedLabel(key: StatKey): boolean {
               <li
                 v-for="player in currentRoom?.players ?? []"
                 :key="player.id"
-                class="flex items-center justify-between rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2"
+                class="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2"
               >
-                <span>{{ player.name }}</span>
-                <span
-                  v-if="player.is_host"
-                  class="rounded border border-emerald-700 bg-emerald-900/40 px-2 py-0.5 text-xs uppercase tracking-wide text-emerald-300"
-                >
-                  {{ t.host }}
-                </span>
+                <div class="min-w-0">
+                  <span class="block text-zinc-100">{{ player.name }}</span>
+                  <span class="text-[11px] text-zinc-500">{{ formatPresence(player) }}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    v-if="canHostKick(player)"
+                    type="button"
+                    class="rounded border border-red-900/70 bg-red-950/30 px-2 py-0.5 text-[11px] uppercase tracking-wide text-red-300/90 hover:bg-red-950/50"
+                    @click="kickPlayer(player.id)"
+                  >
+                    {{ t.kickPlayer }}
+                  </button>
+                  <span
+                    v-if="player.is_host"
+                    class="rounded border border-emerald-700 bg-emerald-900/40 px-2 py-0.5 text-xs uppercase tracking-wide text-emerald-300"
+                  >
+                    {{ t.host }}
+                  </span>
+                </div>
               </li>
             </ul>
           </div>
@@ -463,6 +648,36 @@ function showRevealedLabel(key: StatKey): boolean {
           </button>
 
           <div v-if="currentRoom?.status === 'in_game'" class="mt-6 space-y-6">
+            <div
+              v-if="currentRoom?.active_vote"
+              class="max-w-xl rounded border border-amber-800/80 bg-amber-950/25 p-4 text-sm text-amber-100/95"
+            >
+              <p class="text-xs uppercase tracking-[0.25em] text-amber-500/90">{{ t.votingBanner }}</p>
+              <p class="mt-2 font-medium text-zinc-100">
+                {{ t.votingTarget }}: {{ voteTargetName() }}
+              </p>
+              <div v-if="isEligibleVoter() && !myVote()" class="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="rounded border border-emerald-800 bg-emerald-950/50 px-4 py-2 text-xs uppercase tracking-wider text-emerald-200 hover:bg-emerald-950/70"
+                  @click="castVote('yes')"
+                >
+                  {{ t.voteYes }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded border border-zinc-600 bg-zinc-800 px-4 py-2 text-xs uppercase tracking-wider hover:bg-zinc-700"
+                  @click="castVote('no')"
+                >
+                  {{ t.voteNo }}
+                </button>
+              </div>
+              <p v-else-if="isEligibleVoter() && myVote()" class="mt-3 text-xs text-zinc-400">
+                {{ t.votingYouAreVoter }}: {{ myVote() === "yes" ? t.voteYes : t.voteNo }}
+              </p>
+              <p v-else class="mt-3 text-xs text-zinc-500">{{ t.votingWait }}</p>
+            </div>
+
             <div v-if="getMe()?.stats" class="max-w-xl space-y-3">
               <p class="text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.myCards }}</p>
               <div
@@ -516,8 +731,29 @@ function showRevealedLabel(key: StatKey): boolean {
                     :key="player.id"
                     class="border-b border-zinc-800"
                   >
-                    <td class="sticky left-0 bg-zinc-950 px-2 py-2 font-medium text-zinc-200">
-                      {{ player.name }}
+                    <td class="sticky left-0 max-w-[10rem] bg-zinc-950 px-2 py-2 align-top text-zinc-200">
+                      <div class="font-medium leading-snug">{{ player.name }}</div>
+                      <div class="mt-0.5 text-[10px] font-normal leading-tight text-zinc-500">
+                        {{ formatPresence(player) }}
+                      </div>
+                      <div v-if="getMe()?.is_host" class="mt-1 flex flex-col gap-1">
+                        <button
+                          v-if="canHostStartVoteAgainst(player)"
+                          type="button"
+                          class="w-full rounded border border-amber-800/70 bg-amber-950/35 px-1 py-0.5 text-[10px] uppercase tracking-wide text-amber-200/90 hover:bg-amber-950/55"
+                          @click="startVote(player.id)"
+                        >
+                          {{ t.startVote }}
+                        </button>
+                        <button
+                          v-if="canHostKick(player)"
+                          type="button"
+                          class="w-full rounded border border-red-900/60 bg-red-950/25 px-1 py-0.5 text-[10px] uppercase tracking-wide text-red-300/90 hover:bg-red-950/45"
+                          @click="kickPlayer(player.id)"
+                        >
+                          {{ t.kickPlayer }}
+                        </button>
+                      </div>
                     </td>
                     <td v-for="key in STAT_ORDER" :key="key" class="max-w-[11rem] px-2 py-2 align-top text-zinc-300">
                       <div class="flex items-start gap-1">

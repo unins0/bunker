@@ -36,9 +36,16 @@ client:
 {"action":"start_game"}
 {"action":"reveal_stat","stat_name":"phobia"}
 {"action":"leave_room"}
+{"action":"kick_player","target_id":"abc12345"}
+{"action":"start_vote","target_id":"abc12345"}
+{"action":"cast_vote","vote":"yes"}
 ```
 
-Optional `player_id` reconnects same seat if disconnect was not a voluntary `leave_room`.
+Optional `player_id` reconnects the same seat together with the same `name`.
+
+Without `player_id`, the server still reconnects to an existing seat when `name` matches a player who is **not** in `online` state (e.g. closed tab → `disconnected`, or after `leave_room` → `left`). If that name is already taken by someone **online**, join is rejected. `kicked` names cannot rejoin.
+
+Invite link (SPA): `https://host/?room=AX8B7` — the client pre-fills the room code.
 
 `stat_name` one of:
 
