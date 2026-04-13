@@ -649,36 +649,6 @@ function showRevealedLabel(key: StatKey): boolean {
           </button>
 
           <div v-if="currentRoom?.status === 'in_game'" class="mt-6 space-y-6">
-            <div
-              v-if="currentRoom?.active_vote"
-              class="max-w-xl rounded border border-amber-800/80 bg-amber-950/25 p-4 text-sm text-amber-100/95"
-            >
-              <p class="text-xs uppercase tracking-[0.25em] text-amber-500/90">{{ t.votingBanner }}</p>
-              <p class="mt-2 font-medium text-zinc-100">
-                {{ t.votingTarget }}: {{ voteTargetName() }}
-              </p>
-              <div v-if="isEligibleVoter() && !myVote()" class="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  class="rounded border border-emerald-800 bg-emerald-950/50 px-4 py-2 text-xs uppercase tracking-wider text-emerald-200 hover:bg-emerald-950/70"
-                  @click="castVote('yes')"
-                >
-                  {{ t.voteYes }}
-                </button>
-                <button
-                  type="button"
-                  class="rounded border border-zinc-600 bg-zinc-800 px-4 py-2 text-xs uppercase tracking-wider hover:bg-zinc-700"
-                  @click="castVote('no')"
-                >
-                  {{ t.voteNo }}
-                </button>
-              </div>
-              <p v-else-if="isEligibleVoter() && myVote()" class="mt-3 text-xs text-zinc-400">
-                {{ t.votingYouAreVoter }}: {{ myVote() === "yes" ? t.voteYes : t.voteNo }}
-              </p>
-              <p v-else class="mt-3 text-xs text-zinc-500">{{ t.votingWait }}</p>
-            </div>
-
             <div v-if="getMe()?.stats" class="max-w-xl space-y-3">
               <p class="text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.myCards }}</p>
               <div
@@ -715,6 +685,36 @@ function showRevealedLabel(key: StatKey): boolean {
               </div>
             </div>
 
+            <div
+              v-if="currentRoom?.active_vote"
+              class="max-w-xl rounded border border-amber-800/80 bg-amber-950/25 p-4 text-sm text-amber-100/95"
+            >
+              <p class="text-xs uppercase tracking-[0.25em] text-amber-500/90">{{ t.votingBanner }}</p>
+              <p class="mt-2 font-medium text-zinc-100">
+                {{ t.votingTarget }}: {{ voteTargetName() }}
+              </p>
+              <div v-if="isEligibleVoter() && !myVote()" class="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="rounded border border-emerald-800 bg-emerald-950/50 px-4 py-2 text-xs uppercase tracking-wider text-emerald-200 hover:bg-emerald-950/70"
+                  @click="castVote('yes')"
+                >
+                  {{ t.voteYes }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded border border-zinc-600 bg-zinc-800 px-4 py-2 text-xs uppercase tracking-wider hover:bg-zinc-700"
+                  @click="castVote('no')"
+                >
+                  {{ t.voteNo }}
+                </button>
+              </div>
+              <p v-else-if="isEligibleVoter() && myVote()" class="mt-3 text-xs text-zinc-400">
+                {{ t.votingYouAreVoter }}: {{ myVote() === "yes" ? t.voteYes : t.voteNo }}
+              </p>
+              <p v-else class="mt-3 text-xs text-zinc-500">{{ t.votingWait }}</p>
+            </div>
+
             <div class="overflow-x-auto rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
               <p class="mb-3 text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.tableTitle }}</p>
               <table class="w-full min-w-[720px] border-collapse text-left text-xs">
@@ -747,6 +747,11 @@ function showRevealedLabel(key: StatKey): boolean {
                         >
                           {{ t.kickPlayer }}
                         </button>
+                      </div>
+                      <div
+                      v-if=""
+                      >
+
                       </div>
                     </td>
                     <td v-for="key in STAT_ORDER" :key="key" class="max-w-[11rem] px-2 py-2 align-top text-zinc-300">
