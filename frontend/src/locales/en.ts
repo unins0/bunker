@@ -19,7 +19,7 @@ export const en = {
   startGame: "Start game",
   leave: "Leave",
   myCards: "My cards",
-  hidden: "Hidden",
+  hidden: "-",
   dash: "—",
   tableTitle: "Revealed stats table",
   tablePlayer: "Name (as joined)",
