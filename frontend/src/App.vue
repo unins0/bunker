@@ -748,11 +748,7 @@ function showRevealedLabel(key: StatKey): boolean {
                           {{ t.kickPlayer }}
                         </button>
                       </div>
-                      <div
-                      v-if=""
-                      >
 
-                      </div>
                     </td>
                     <td v-for="key in STAT_ORDER" :key="key" class="max-w-[11rem] px-2 py-2 align-top text-zinc-300">
                       <div class="flex{
