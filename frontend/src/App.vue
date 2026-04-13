@@ -761,8 +761,8 @@ function showRevealedLabel(key: StatKey): boolean {
                           "
 
                           type="button"
-                          class="shrink-0 rounded border border-zinc-600 px-1 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-                          :aria-label="t.phobiaHintAria">
+                          class="shrink-0 rounded border border-amber-600 px-1 text-[10px] text-amber-500 hover:bg-amber-800 hover:text-amber-300"
+                          @click="revealStat(key)">
                         {{ t.revealToAll }}
                         </button>
 
