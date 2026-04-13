@@ -28,7 +28,7 @@ export const ru = {
   enterName: "Введите имя",
   wsFail: "Не удалось подключиться к WebSocket",
   createFail: "Не удалось создать комнату",
-  revealToAll: "Раскрыть всем",
+  revealToAll: "Раскрыть",
   revealedLabel: "Раскрыто",
   phobiaHintMark: "?",
   phobiaHintAria: "Что означает этот термин",
