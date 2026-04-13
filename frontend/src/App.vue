@@ -752,14 +752,14 @@ function showRevealedLabel(key: StatKey): boolean {
                     <td v-for="key in STAT_ORDER" :key="key" class="max-w-[11rem] px-2 py-2 align-top text-zinc-300">
                       <div class="flex items-start gap-1">
                         <span class="min-w-0 flex-1 break-words">{{ cellValue(player, key) }}</span>
-                        <bbutton
+                        <button
                           v-if="canRevealSelf(key)"
 
                           type="button"
                           class="shrink-0 rounded border border-zinc-600 px-1 text-[10px] text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
                           :aria-label="t.phobiaHintAria">
                         {{ t.revealToAll }}
-                        </bbutton>
+                        </button>
 
                         <button
                           v-if="
