@@ -54,7 +54,8 @@ type PlayerStats = Record<StatKey, string | null>;
 type Presence = "online" | "disconnected" | "left" | "kicked";
 
 type ActiveVote = {
-  target_id: string;
+  candidates: string[];
+  current_index: number;
   eligible_voter_ids: string[];
   votes: Record<string, "yes" | "no">;
 };
@@ -178,8 +179,8 @@ function kickPlayer(targetId: string) {
   socket.value?.send(JSON.stringify({ action: "kick_player", target_id: targetId }));
 }
 
-function startVote(targetId: string) {
-  socket.value?.send(JSON.stringify({ action: "start_vote", target_id: targetId }));
+function startVoteSession() {
+  socket.value?.send(JSON.stringify({ action: "start_vote" }));
 }
 
 function castVote(vote: "yes" | "no") {
@@ -188,10 +189,11 @@ function castVote(vote: "yes" | "no") {
 
 function voteTargetName(): string {
   const vote = currentRoom.value?.active_vote;
-  if (!vote) {
+  if (!vote || !vote.candidates || vote.candidates.length === 0) {
     return "";
   }
-  return currentRoom.value?.players.find((p) => p.id === vote.target_id)?.name ?? "";
+  const targetId = vote.candidates[vote.current_index];
+  return currentRoom.value?.players.find((p) => p.id === targetId)?.name ?? "";
 }
 
 function isEligibleVoter(): boolean {
@@ -398,16 +400,7 @@ function canHostKick(player: PublicPlayer): boolean {
   return player.presence === "online";
 }
 
-function canHostStartVoteAgainst(player: PublicPlayer): boolean {
-  const me = getMe();
-  if (!me?.is_host || currentRoom.value?.status !== "in_game" || currentRoom.value?.active_vote) {
-    return false;
-  }
-  if (player.id === me.id || player.presence !== "online" || player.is_observer) {
-    return false;
-  }
-  return true;
-}
+
 
 function statLabel(key: StatKey): string {
   return t.value.stats[key] ?? key;
@@ -616,7 +609,7 @@ function showRevealedLabel(key: StatKey): boolean {
                 class="flex flex-wrap items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2"
               >
                 <div class="min-w-0">
-                  <span class="block text-zinc-100">{{ player.name }}</span>
+                  <span class="block" :class="player.presence === 'kicked' ? 'text-red-500' : 'text-emerald-500'">{{ player.name }}</span>
                   <span class="text-[11px] text-zinc-500">{{ formatPresence(player) }}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -646,38 +639,15 @@ function showRevealedLabel(key: StatKey): boolean {
           >
             {{ t.startGame }}
           </button>
+          <button
+            v-if="currentRoom?.status === 'in_game' && getMe()?.is_host && !currentRoom?.active_vote"
+            class="mt-4 max-w-xl rounded border border-amber-800/80 bg-amber-950/40 text-amber-200/90 px-4 py-3 text-sm uppercase tracking-wider transition hover:bg-amber-950/60"
+            @click="startVoteSession"
+          >
+            {{ t.startVote }}
+          </button>
 
           <div v-if="currentRoom?.status === 'in_game'" class="mt-6 space-y-6">
-            <div
-              v-if="currentRoom?.active_vote"
-              class="max-w-xl rounded border border-amber-800/80 bg-amber-950/25 p-4 text-sm text-amber-100/95"
-            >
-              <p class="text-xs uppercase tracking-[0.25em] text-amber-500/90">{{ t.votingBanner }}</p>
-              <p class="mt-2 font-medium text-zinc-100">
-                {{ t.votingTarget }}: {{ voteTargetName() }}
-              </p>
-              <div v-if="isEligibleVoter() && !myVote()" class="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  class="rounded border border-emerald-800 bg-emerald-950/50 px-4 py-2 text-xs uppercase tracking-wider text-emerald-200 hover:bg-emerald-950/70"
-                  @click="castVote('yes')"
-                >
-                  {{ t.voteYes }}
-                </button>
-                <button
-                  type="button"
-                  class="rounded border border-zinc-600 bg-zinc-800 px-4 py-2 text-xs uppercase tracking-wider hover:bg-zinc-700"
-                  @click="castVote('no')"
-                >
-                  {{ t.voteNo }}
-                </button>
-              </div>
-              <p v-else-if="isEligibleVoter() && myVote()" class="mt-3 text-xs text-zinc-400">
-                {{ t.votingYouAreVoter }}: {{ myVote() === "yes" ? t.voteYes : t.voteNo }}
-              </p>
-              <p v-else class="mt-3 text-xs text-zinc-500">{{ t.votingWait }}</p>
-            </div>
-
             <div v-if="getMe()?.stats" class="max-w-xl space-y-3">
               <p class="text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.myCards }}</p>
               <div
@@ -714,6 +684,36 @@ function showRevealedLabel(key: StatKey): boolean {
               </div>
             </div>
 
+            <div
+              v-if="currentRoom?.active_vote"
+              class="max-w-xl rounded border border-amber-800/80 bg-amber-950/25 p-4 text-sm text-amber-100/95"
+            >
+              <p class="text-xs uppercase tracking-[0.25em] text-amber-500/90">{{ t.votingBanner }}</p>
+              <p class="mt-2 font-medium text-zinc-100">
+                {{ t.votingTarget }}: {{ voteTargetName() }}
+              </p>
+              <div v-if="isEligibleVoter() && !myVote()" class="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  class="rounded border border-emerald-800 bg-emerald-950/50 px-4 py-2 text-xs uppercase tracking-wider text-emerald-200 hover:bg-emerald-950/70"
+                  @click="castVote('yes')"
+                >
+                  {{ t.voteYes }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded border border-zinc-600 bg-zinc-800 px-4 py-2 text-xs uppercase tracking-wider hover:bg-zinc-700"
+                  @click="castVote('no')"
+                >
+                  {{ t.voteNo }}
+                </button>
+              </div>
+              <p v-else-if="isEligibleVoter() && myVote()" class="mt-3 text-xs text-zinc-400">
+                {{ t.votingYouAreVoter }}: {{ myVote() === "yes" ? t.voteYes : t.voteNo }}
+              </p>
+              <p v-else class="mt-3 text-xs text-zinc-500">{{ t.votingWait }}</p>
+            </div>
+
             <div class="overflow-x-auto rounded-md border border-zinc-800 bg-zinc-900/40 p-3">
               <p class="mb-3 text-xs uppercase tracking-[0.3em] text-zinc-500">{{ t.tableTitle }}</p>
               <table class="w-full min-w-[720px] border-collapse text-left text-xs">
@@ -732,19 +732,11 @@ function showRevealedLabel(key: StatKey): boolean {
                     class="border-b border-zinc-800"
                   >
                     <td class="sticky left-0 max-w-[10rem] bg-zinc-950 px-2 py-2 align-top text-zinc-200">
-                      <div class="font-medium leading-snug">{{ player.name }}</div>
+                      <div class="font-medium leading-snug" :class="player.presence === 'kicked' ? 'text-red-500' : 'text-emerald-500'">{{ player.name }}</div>
                       <div class="mt-0.5 text-[10px] font-normal leading-tight text-zinc-500">
                         {{ formatPresence(player) }}
                       </div>
                       <div v-if="getMe()?.is_host" class="mt-1 flex flex-col gap-1">
-                        <button
-                          v-if="canHostStartVoteAgainst(player)"
-                          type="button"
-                          class="w-full rounded border border-amber-800/70 bg-amber-950/35 px-1 py-0.5 text-[10px] uppercase tracking-wide text-amber-200/90 hover:bg-amber-950/55"
-                          @click="startVote(player.id)"
-                        >
-                          {{ t.startVote }}
-                        </button>
                         <button
                           v-if="canHostKick(player)"
                           type="button"
@@ -756,8 +748,22 @@ function showRevealedLabel(key: StatKey): boolean {
                       </div>
                     </td>
                     <td v-for="key in STAT_ORDER" :key="key" class="max-w-[11rem] px-2 py-2 align-top text-zinc-300">
-                      <div class="flex items-start gap-1">
+                      <div class="flex{
+                        flex-direction: column;
+                      } items-start gap-1">
                         <span class="min-w-0 flex-1 break-words">{{ cellValue(player, key) }}</span>
+                        <button
+                          v-if="
+                            canRevealSelf(key) &&
+                            getMe() == player
+                          "
+
+                          type="button"
+                          class="shrink-0 rounded border border-amber-600 px-1 text-[10px] text-amber-500 hover:bg-amber-800 hover:text-amber-300"
+                          @click="revealStat(key)">
+                        {{ t.revealToAll }}
+                        </button>
+
                         <button
                           v-if="
                             key === 'phobia' &&
