@@ -82,7 +82,7 @@ async def game_socket(websocket: WebSocket) -> None:
     try:
         await websocket.accept()
 
-        client_ip = websocket.client.ip if websocket.client else "unknown"
+        client_ip = websocket.client.host if websocket.client else "unknown"
         if not _check_rate_limit(client_ip):
             await websocket.send_json({"event": "error", "message": "Too many connections"})
             await websocket.close()
