@@ -174,7 +174,7 @@ class RoomManager:
             current_index=0,
             results={c: 0 for c in candidates},
             eligible_voter_ids=eligible,
-            votes={}
+            votes={},
         )
         return room
 
@@ -206,26 +206,22 @@ class RoomManager:
         vote = room.active_vote
         if vote is None:
             return
-        
-        # Tally yes votes for current target
+
         target_id = vote.candidates[vote.current_index]
         yes_count = sum(1 for v in vote.votes.values() if v == "yes")
         vote.results[target_id] += yes_count
 
         vote.current_index += 1
 
-        # Check if session is over
         if vote.current_index >= len(vote.candidates):
             self._finish_voting_session(room)
             return
-        
-        # Setup next stage
+
         next_target = vote.candidates[vote.current_index]
         eligible = [
             p.id for p in room.players if p.id != next_target and p.presence == "online" and not p.is_observer
         ]
-        
-        # If no one is eligible (e.g. everyone disconnected), skip or auto-advance
+
         if not eligible:
             self._advance_vote(room)
             return
@@ -237,17 +233,15 @@ class RoomManager:
         vote = room.active_vote
         if vote is None:
             return
-        
+
         results = vote.results
         if not results:
             room.active_vote = None
             return
 
         max_votes = max(results.values())
-        # Find all candidates with max_votes
         losers = [c for c, v in results.items() if v == max_votes]
-        
-        # Kick the first one with max votes
+
         if max_votes > 0 and len(losers) > 0:
             target_id = losers[0]
             target = next((p for p in room.players if p.id == target_id), None)
@@ -258,10 +252,8 @@ class RoomManager:
                         target.revealed_stats.append(typed)
                 target.is_observer = True
                 target.presence = "kicked"
-                
+
         room.active_vote = None
-
-
 
     def start_game(self, room_code: str, requester_id: str) -> GameRoom:
         room = self.get_room(room_code)
@@ -340,6 +332,11 @@ class RoomManager:
             for stat_key in list(stats.keys()):
                 if stat_key not in revealed_stats:
                     stats[stat_key] = None
+
+        # hide voters
+        if payload.get("active_vote") and "votes" in payload["active_vote"]:
+            del payload["active_vote"]["votes"]
+
         return payload
 
     def _assign_host(self, room: GameRoom, exclude_id: str | None = None) -> None:

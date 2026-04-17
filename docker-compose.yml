@@ -6,6 +6,8 @@ services:
     volumes:
       - ./backend/data:/app/data
     restart: unless-stopped
+    environment:
+      - CORS_ORIGINS=http://localhost,http://frontend
 
   frontend:
     image: git.trashlab.qzz.io/unins0/bunker-frontend:latest

@@ -1,3 +1,6 @@
+import asyncio
+import os
+import time
 from collections import defaultdict
 from typing import DefaultDict
 
@@ -7,11 +10,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from .models import CreateRoomResponse
 from .room_manager import RoomManager
 
+# --- Connection rate limiting ---
+_connection_times: dict[str, float] = {}
+RATE_LIMIT_WINDOW = 10.0  # seconds
+RATE_LIMIT_CONNECTIONS = 30  # max reconnects per IP per window
+
+def _check_rate_limit(ip: str) -> bool:
+    now = time.monotonic()
+    for k in list(_connection_times):
+        if now - _connection_times[k] >= RATE_LIMIT_WINDOW:
+            del _connection_times[k]
+    recent = sum(1 for t in _connection_times.values() if now - t < RATE_LIMIT_WINDOW)
+    return recent <= RATE_LIMIT_CONNECTIONS
+
 
 app = FastAPI(title="Bunker API", version="0.1.0")
 room_manager = RoomManager()
 connection_player_ids: dict[WebSocket, str] = {}
-
 
 class WebSocketManager:
     def __init__(self) -> None:
@@ -35,11 +50,13 @@ class WebSocketManager:
 
 websocket_manager = WebSocketManager()
 
+_cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost").split(",")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -55,6 +72,9 @@ async def create_room() -> CreateRoomResponse:
     return CreateRoomResponse(room_code=room.room_code)
 
 
+WS_PING_TIMEOUT = 3600.0  # client considered dead after 1h of silence
+
+
 @app.websocket("/ws")
 async def game_socket(websocket: WebSocket) -> None:
     room_code: str | None = None
@@ -62,20 +82,26 @@ async def game_socket(websocket: WebSocket) -> None:
     try:
         await websocket.accept()
 
-        join_message = await websocket.receive_json()
+        client_ip = websocket.client.ip if websocket.client else "unknown"
+        if not _check_rate_limit(client_ip):
+            await websocket.send_json({"event": "error", "message": "Too many connections"})
+            await websocket.close()
+            return
+
+        join_message = await asyncio.wait_for(websocket.receive_json(), timeout=WS_PING_TIMEOUT)
         if join_message.get("action") != "join_room":
-            await websocket.send_json({"event": "error", "message": "Сначала отправьте join_room"})
+            await websocket.send_json({"event": "error", "message": "Send join_room first"})
             await websocket.close()
             return
 
         join_room_code = str(join_message.get("room_code", "")).upper()
-        name = str(join_message.get("name", ""))
+        name = str(join_message.get("name", ""))[:32]
         resume_raw = join_message.get("player_id")
         resume_id = str(resume_raw).strip() if resume_raw else ""
 
         room = room_manager.get_room(join_room_code)
         if room is None:
-            await websocket.send_json({"event": "error", "message": "Комната не найдена"})
+            await websocket.send_json({"event": "error", "message": "Room not found"})
             await websocket.close()
             return
 
@@ -95,7 +121,12 @@ async def game_socket(websocket: WebSocket) -> None:
         await broadcast_personalized_room_state(room_code)
 
         while True:
-            message = await websocket.receive_json()
+            try:
+                message = await asyncio.wait_for(websocket.receive_json(), timeout=WS_PING_TIMEOUT)
+            except asyncio.TimeoutError:
+                # client silent for too long, disconnect
+                break
+
             action = message.get("action")
             player_id = joined_player_id
 
@@ -152,14 +183,17 @@ async def game_socket(websocket: WebSocket) -> None:
                     await websocket.send_json({"event": "error", "message": str(error)})
                 continue
 
-            await websocket.send_json({"event": "error", "message": "Неизвестное действие"})
+            await websocket.send_json({"event": "error", "message": "Unknown action"})
+
     except WebSocketDisconnect:
+        pass
+    finally:
         if room_code is not None and joined_player_id is not None:
             room_manager.mark_disconnected(room_code, joined_player_id)
             await broadcast_personalized_room_state(room_code)
         if room_code is not None:
             websocket_manager.disconnect(room_code, websocket)
-        connection_player_ids.pop(websocket, None)
+            connection_player_ids.pop(websocket, None)
 
 
 async def close_connections_for_player(room_code: str, player_id: str) -> None:
