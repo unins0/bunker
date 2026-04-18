@@ -1,14 +1,10 @@
-import json
-import os
-
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import ValidationError
 
-from .i18n import DEFAULT_LANG, get_messages
-from .models import CreateRoomResponse, PlayerStats
+from .i18n import DEFAULT_LANG, NotFoundError, get_messages
+from .models import CreateRoomResponse
 from .room_manager import RoomManager
-from .stat_keys import STAT_KEY_SET, DATA_FILES, validate_stat_key
+from .stat_keys import validate_stat_key
 
 router = APIRouter()
 
@@ -82,9 +78,11 @@ async def join_room(room_code: str, request: Request, body: dict) -> dict:
         room, player = room_manager.join_or_resume(room_code, name, None, lang)
         return {"player_id": player.id, "room_code": room.room_code}
     except ValueError as e:
-        msg = get_messages(lang)
-        if "not found" in str(e).lower() or "not found" in msg.room_not_found.lower():
+        err_lower = str(e).lower()
+        if "not found" in err_lower or "не найдена" in err_lower:
             raise HTTPException(status_code=404, detail=str(e))
-        if "empty" in str(e).lower() or "empty" in msg.player_name_empty.lower():
+        if "empty" in err_lower:
             raise HTTPException(status_code=400, detail=str(e))
+        if "nickname" in err_lower or "taken" in err_lower or "blocked" in err_lower:
+            raise HTTPException(status_code=409, detail=str(e))
         raise HTTPException(status_code=400, detail=str(e))
