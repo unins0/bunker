@@ -1,11 +1,9 @@
 import json
-import os
 from pathlib import Path
-from typing import Dict, Any
+from typing import Any
 
 import pytest
 
-# Dynamically compute backend path relative to this file
 BACKEND_ROOT = Path(__file__).parent.parent
 DATA_DIR = BACKEND_ROOT / "data"
 
@@ -14,11 +12,6 @@ def load_json(filename: str) -> Any:
     path = DATA_DIR / filename
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
-
-
-# ---------------------------------------------------------------------------
-# Fixtures – data slices
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -72,33 +65,8 @@ def extra_info_data() -> list:
 
 
 @pytest.fixture
-def all_data() -> Dict[str, list]:
-    return {
-        "sex_age": load_json("sex_age.json"),
-        "gender": load_json("gender.json"),
-        "body_type": load_json("body_type.json"),
-        "profession": load_json("professions.json"),
-        "health": load_json("health.json"),
-        "hobby": load_json("hobbies.json"),
-        "phobia": load_json("phobias.json"),
-        "large_inventory": load_json("large_inventory.json"),
-        "backpack": load_json("backpack.json"),
-        "extra_info": load_json("extra_info.json"),
-    }
-
-
-# ---------------------------------------------------------------------------
-# Fixtures – app components
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
 def room_manager():
-    """Instantiate RoomManager with a clean state for each test."""
-    # Import lazily so conftest can be loaded without hitting import errors
-    # in environments where the app has external dependencies.
     from app.room_manager import RoomManager
-
     return RoomManager()
 
 
@@ -108,12 +76,12 @@ def player_stats_valid() -> dict:
         "sex_age": "М, 25",
         "gender": "Мужской",
         "body_type": "Среднее",
-        "profession": "Программист",
+        "profession": "Инженер",
         "health": "Здоров",
-        "hobby": "Музыка",
+        "hobby": "Шахматы",
         "phobia": "Нет",
         "large_inventory": "Велосипед",
-        "backpack": "Фонарик",
+        "backpack": "Ноутбук",
         "extra_info": "Дополнительная информация",
     }
 
