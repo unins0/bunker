@@ -436,6 +436,7 @@ class RoomManager:
                     if other.id != player.id:
                         other.is_host = False
                 return
+        # fallback: assign to first non-excluded player
         for player in room.players:
             if player.id != exclude_id:
                 player.is_host = True
