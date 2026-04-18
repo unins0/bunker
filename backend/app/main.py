@@ -50,8 +50,15 @@ class WebSocketManager:
         if not connections:
             self._room_connections.pop(room_code, None)
 
-    async def send_to(self, websocket: WebSocket, message: dict) -> None:
-        await websocket.send_json(message)
+    async def send_to(self, websocket: WebSocket, message: dict) -> bool:
+        try:
+            await websocket.send_json(message)
+            return True
+        except RuntimeError:
+            # connection already closed from other end
+            return False
+        except Exception:
+            return False
 
 
 websocket_manager = WebSocketManager()
@@ -234,9 +241,12 @@ async def broadcast_personalized_room_state(room_code: str) -> None:
             continue
         payload = room_manager.build_room_view_for_player(room_code, viewer_id)
         try:
-            await websocket_manager.send_to(
+            ok = await websocket_manager.send_to(
                 connection, {"event": "room_state_update", "payload": payload}
             )
+            if not ok:
+                websocket_manager.disconnect(room_code, connection)
+                connection_player_ids.pop(connection, None)
         except Exception:
             websocket_manager.disconnect(room_code, connection)
             connection_player_ids.pop(connection, None)
