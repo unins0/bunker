@@ -29,9 +29,9 @@ jobs:
 
       - name: Install dependencies
         working-directory: ./backend
-	    run: |
-	      pip install --no-cache-dir -r requirements.txt
-	      pip install --no-cache-dir pytest pytest-asyncio httpx pydantic
+        run: |
+          pip install --no-cache-dir -r requirements.txt
+          pip install --no-cache-dir pytest pytest-asyncio httpx pydantic
 
       - name: Run tests
         working-directory: ./backend
