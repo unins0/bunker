@@ -6,9 +6,7 @@ from pydantic import BaseModel, Field
 
 from .stat_keys import StatName
 
-
 RoomStatus = Literal["lobby", "in_game", "finished"]
-
 PresenceStatus = Literal["online", "disconnected", "left", "kicked"]
 
 

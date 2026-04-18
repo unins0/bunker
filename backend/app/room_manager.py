@@ -10,7 +10,6 @@ from typing import Dict, Literal, cast
 from .models import ActiveVote, GameRoom, PlayerStats, PublicPlayer
 from .stat_keys import DATA_FILES, STAT_KEYS, STAT_KEY_SET, StatName
 
-
 ROOM_CODE_LENGTH = 5
 ROOM_CODE_ALPHABET = string.ascii_uppercase + string.digits
 
@@ -33,7 +32,9 @@ class RoomManager:
     def get_room(self, room_code: str) -> GameRoom | None:
         return self.rooms.get(room_code.upper())
 
-    def join_or_resume(self, room_code: str, name: str, resume_id: str | None) -> tuple[GameRoom, PublicPlayer]:
+    def join_or_resume(
+        self, room_code: str, name: str, resume_id: str | None
+    ) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
             raise ValueError("Комната не найдена")
@@ -82,7 +83,9 @@ class RoomManager:
         room.players.append(player)
         return room, player
 
-    def resume_player(self, room_code: str, name: str, player_id: str) -> tuple[GameRoom, PublicPlayer]:
+    def resume_player(
+        self, room_code: str, name: str, player_id: str
+    ) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
             raise ValueError("Комната не найдена")
@@ -127,7 +130,21 @@ class RoomManager:
             self._assign_host(room, exclude_id=player_id)
         return room
 
-    def kick_player(self, room_code: str, requester_id: str, target_id: str) -> GameRoom:
+    def remove_player(self, room_code: str, player_id: str) -> GameRoom | None:
+        room = self.get_room(room_code)
+        if room is None:
+            return None
+        for i, player in enumerate(room.players):
+            if player.id == player_id:
+                room.players.pop(i)
+                if player.is_host and room.players:
+                    self._assign_host(room)
+                return room
+        return room
+
+    def kick_player(
+        self, room_code: str, requester_id: str, target_id: str
+    ) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
             raise ValueError("Комната не найдена")
@@ -156,16 +173,18 @@ class RoomManager:
         if room.active_vote is not None:
             raise ValueError("Голосование уже идет")
 
-        candidates = [p.id for p in room.players if not p.is_observer and p.presence != "kicked"]
-
+        candidates = [
+            p.id for p in room.players if not p.is_observer and p.presence != "kicked"
+        ]
         if len(candidates) < 2:
             raise ValueError("Недостаточно игроков для голосования")
 
         target_id = candidates[0]
         eligible = [
-            p.id for p in room.players if p.id != target_id and p.presence == "online" and not p.is_observer
+            p.id
+            for p in room.players
+            if p.id != target_id and p.presence == "online" and not p.is_observer
         ]
-
         if len(eligible) == 0:
             raise ValueError("Нет игроков, которые могут голосовать")
 
@@ -178,26 +197,23 @@ class RoomManager:
         )
         return room
 
-    def cast_vote(self, room_code: str, voter_id: str, choice: str) -> GameRoom:
+    def cast_vote(
+        self, room_code: str, voter_id: str, choice: str
+    ) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
             raise ValueError("Комната не найдена")
         vote = room.active_vote
         if vote is None:
             raise ValueError("Сейчас нет голосования")
-
         if voter_id not in vote.eligible_voter_ids:
             raise ValueError("Вы не участвуете в этом голосовании")
-
         target_id = vote.candidates[vote.current_index]
         if voter_id == target_id:
             raise ValueError("Цель голосования не голосует")
-
         if choice not in ("yes", "no"):
             raise ValueError("Некорректный голос")
-
         vote.votes[voter_id] = cast(Literal["yes", "no"], choice)
-
         if len(vote.votes) >= len(vote.eligible_voter_ids):
             self._advance_vote(room)
         return room
@@ -206,22 +222,20 @@ class RoomManager:
         vote = room.active_vote
         if vote is None:
             return
-
         target_id = vote.candidates[vote.current_index]
         yes_count = sum(1 for v in vote.votes.values() if v == "yes")
         vote.results[target_id] += yes_count
-
         vote.current_index += 1
-
         if vote.current_index >= len(vote.candidates):
             self._finish_voting_session(room)
             return
 
         next_target = vote.candidates[vote.current_index]
         eligible = [
-            p.id for p in room.players if p.id != next_target and p.presence == "online" and not p.is_observer
+            p.id
+            for p in room.players
+            if p.id != next_target and p.presence == "online" and not p.is_observer
         ]
-
         if not eligible:
             self._advance_vote(room)
             return
@@ -233,7 +247,6 @@ class RoomManager:
         vote = room.active_vote
         if vote is None:
             return
-
         results = vote.results
         if not results:
             room.active_vote = None
@@ -262,7 +275,9 @@ class RoomManager:
         if room.status != "lobby":
             raise ValueError("Игра уже начата")
 
-        online_players = [p for p in room.players if p.presence == "online" and not p.is_observer]
+        online_players = [
+            p for p in room.players if p.presence == "online" and not p.is_observer
+        ]
         if len(online_players) < 2:
             raise ValueError("Нужно минимум 2 игрока в сети")
 
@@ -295,22 +310,13 @@ class RoomManager:
         room = self.get_room(room_code)
         if room is None:
             raise ValueError("Комната не найдена")
-        if room.status != "in_game":
-            raise ValueError("Игра не начата")
         if stat_name not in STAT_KEY_SET:
-            raise ValueError("Неизвестная характеристика")
-
-        player = next((value for value in room.players if value.id == player_id), None)
+            raise ValueError(f"Неизвестная характеристика: {stat_name}")
+        player = next((p for p in room.players if p.id == player_id), None)
         if player is None:
             raise ValueError("Игрок не найден")
-        if player.is_observer:
-            raise ValueError("Наблюдатель не может раскрывать характеристики")
-        if player.stats is None:
-            raise ValueError("У игрока нет характеристик")
-
-        typed_stat_name = cast(StatName, stat_name)
-        if typed_stat_name not in player.revealed_stats:
-            player.revealed_stats.append(typed_stat_name)
+        if stat_name not in player.revealed_stats:
+            player.revealed_stats.append(cast(StatName, stat_name))
         return room
 
     def build_room_view_for_player(self, room_code: str, viewer_id: str) -> dict:
