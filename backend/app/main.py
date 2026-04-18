@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .models import CreateRoomResponse
 from .room_manager import RoomManager
 
-# --- Connection rate limiting ---
+# Connection rate limiting
 _connection_times: dict[str, float] = {}
 RATE_LIMIT_WINDOW = 10.0  # seconds
 RATE_LIMIT_CONNECTIONS = 30  # max reconnects per IP per window
@@ -49,7 +49,6 @@ class WebSocketManager:
 
 
 websocket_manager = WebSocketManager()
-
 _cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost").split(",")
 
 app.add_middleware(
@@ -59,6 +58,11 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+@app.get("/")
+async def root() -> dict[str, str]:
+    return {"message": "bunker api", "version": "0.1.0"}
 
 
 @app.get("/api/health")
@@ -82,15 +86,23 @@ async def game_socket(websocket: WebSocket) -> None:
     try:
         await websocket.accept()
 
-        client_ip = websocket.client.host if websocket.client else "unknown"
+        client_ip = "unknown"
+        if websocket.client is not None:
+            client_ip = getattr(websocket.client, "host", None) or getattr(
+                websocket.client, "ip", None
+            ) or "unknown"
         if not _check_rate_limit(client_ip):
             await websocket.send_json({"event": "error", "message": "Too many connections"})
             await websocket.close()
             return
 
-        join_message = await asyncio.wait_for(websocket.receive_json(), timeout=WS_PING_TIMEOUT)
+        join_message = await asyncio.wait_for(
+            websocket.receive_json(), timeout=WS_PING_TIMEOUT
+        )
         if join_message.get("action") != "join_room":
-            await websocket.send_json({"event": "error", "message": "Send join_room first"})
+            await websocket.send_json(
+                {"event": "error", "message": "Send join_room first"}
+            )
             await websocket.close()
             return
 
@@ -106,7 +118,9 @@ async def game_socket(websocket: WebSocket) -> None:
             return
 
         try:
-            room, player = room_manager.join_or_resume(join_room_code, name, resume_id or None)
+            room, player = room_manager.join_or_resume(
+                join_room_code, name, resume_id or None
+            )
         except ValueError as error:
             await websocket.send_json({"event": "error", "message": str(error)})
             await websocket.close()
@@ -117,12 +131,16 @@ async def game_socket(websocket: WebSocket) -> None:
         websocket_manager.register(room_code, websocket)
         connection_player_ids[websocket] = player.id
 
-        await websocket.send_json({"event": "joined", "payload": {"player_id": player.id, "room_code": room_code}})
+        await websocket.send_json(
+            {"event": "joined", "payload": {"player_id": player.id, "room_code": room_code}}
+        )
         await broadcast_personalized_room_state(room_code)
 
         while True:
             try:
-                message = await asyncio.wait_for(websocket.receive_json(), timeout=WS_PING_TIMEOUT)
+                message = await asyncio.wait_for(
+                    websocket.receive_json(), timeout=WS_PING_TIMEOUT
+                )
             except asyncio.TimeoutError:
                 # client silent for too long, disconnect
                 break
@@ -222,7 +240,9 @@ async def broadcast_personalized_room_state(room_code: str) -> None:
             continue
         payload = room_manager.build_room_view_for_player(room_code, viewer_id)
         try:
-            await websocket_manager.send_to(connection, {"event": "room_state_update", "payload": payload})
+            await websocket_manager.send_to(
+                connection, {"event": "room_state_update", "payload": payload}
+            )
         except Exception:
             websocket_manager.disconnect(room_code, connection)
             connection_player_ids.pop(connection, None)
