@@ -26,8 +26,12 @@ jobs:
 
       - name: Install dependencies
         working-directory: ./backend
-        run: pip install --no-cache-dir -r requirements.txt
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --no-cache-dir -r requirements.txt
 
       - name: Run tests
         working-directory: ./backend
-        run: pytest --tb=short -v
+        run: |
+          source .venv/bin/activate
+          pytest --tb=short -v
