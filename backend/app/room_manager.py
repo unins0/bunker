@@ -5,28 +5,43 @@ import uuid
 from pathlib import Path
 from typing import Dict, Literal, cast
 
-from .models import ActiveVote, GameRoom, PlayerStats, PresenceStatus, PublicPlayer, RoomStatus
-from .stat_keys import DATA_FILES, STAT_KEYS, STAT_KEY_SET, StatName
+from .i18n import DEFAULT_LANG, NotFoundError, get_messages
+from .models import (
+    ActiveVote,
+    GameRoom,
+    PlayerStats,
+    PresenceStatus,
+    PublicPlayer,
+    RoomStatus,
+)
+from .stat_keys import DATA_FILES, STAT_KEYS, StatName
 
 ROOM_CODE_LENGTH = 5
 ROOM_CODE_ALPHABET = string.ascii_uppercase + string.digits
 
 
 class RoomManager:
-    def __init__(self) -> None:
+    def __init__(self, default_lang: str = DEFAULT_LANG) -> None:
         self.rooms: Dict[str, GameRoom] = {}
         self._data_dir = Path(__file__).resolve().parent.parent / "data"
         self._pools: dict[str, list[str]] = {}
+        self._default_lang = default_lang
         for key in STAT_KEYS:
             path = self._data_dir / DATA_FILES[key]
             self._pools[key] = self._load_data(path)
 
-    def get_stat_file_path(self, key: str) -> str:
+    def get_stat_file_path(self, key: str, lang: str = DEFAULT_LANG) -> str:
+        from .stat_keys import validate_stat_key
+
+        if not validate_stat_key(key):
+            msg = get_messages(lang)
+            raise ValueError(msg.unknown_stat_key)
         return str(self._data_dir / DATA_FILES[key])
 
-    def create_room(self) -> GameRoom:
+    def create_room(self, lang: str | None = None) -> GameRoom:
         room_code = self._generate_unique_room_code()
-        room = GameRoom(room_code=room_code)
+        lang = lang if lang in ("en", "ru") else self._default_lang
+        room = GameRoom(room_code=room_code, lang=lang)
         self.rooms[room_code] = room
         return room
 
@@ -61,49 +76,57 @@ class RoomManager:
         self.rooms.pop(room_code.upper(), None)
 
     def join_or_resume(
-        self, room_code: str, name: str, resume_id: str | None
+        self, room_code: str, name: str, resume_id: str | None, lang: str | None = None
     ) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or room.lang)
+            raise ValueError(msg.room_not_found)
 
         clean_name = name.strip()
         if not clean_name:
-            raise ValueError("Имя игрока не может быть пустым")
+            msg = get_messages(lang or room.lang)
+            raise ValueError(msg.player_name_empty)
 
         short_name = clean_name[:32]
 
         if resume_id and resume_id.strip():
-            return self.resume_player(room_code, clean_name, resume_id.strip())
+            return self.resume_player(room_code, clean_name, resume_id.strip(), lang)
 
         for player in room.players:
             if player.name != short_name:
                 continue
+            msg = get_messages(lang or room.lang)
             if player.presence == PresenceStatus.ONLINE:
-                raise ValueError("Этот ник уже занят игроком в сети")
+                raise ValueError(msg.nickname_taken_online)
             if player.presence in (PresenceStatus.DISCONNECTED, PresenceStatus.LEFT):
                 player.presence = PresenceStatus.ONLINE
                 return room, player
             if player.presence == PresenceStatus.KICKED:
-                raise ValueError("Вход в комнату для этого ника закрыт")
+                raise ValueError(msg.nickname_blocked)
 
-        return self.add_player(room_code, clean_name)
+        return self.add_player(room_code, clean_name, lang)
 
-    def add_player(self, room_code: str, name: str) -> tuple[GameRoom, PublicPlayer]:
+    def add_player(
+        self, room_code: str, name: str, lang: str | None = None
+    ) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
 
         clean_name = name.strip()
         if not clean_name:
-            raise ValueError("Имя игрока не может быть пустым")
+            msg = get_messages(lang or room.lang)
+            raise ValueError(msg.player_name_empty)
 
         short_name = clean_name[:32]
+        msg = get_messages(lang or room.lang)
         if any(
             p.name == short_name and p.presence == PresenceStatus.ONLINE
             for p in room.players
         ):
-            raise ValueError("Этот ник уже занят игроком в сети")
+            raise ValueError(msg.nickname_taken_online)
 
         player = PublicPlayer(
             id=uuid.uuid4().hex[:8],
@@ -115,25 +138,28 @@ class RoomManager:
         return room, player
 
     def resume_player(
-        self, room_code: str, name: str, player_id: str
+        self, room_code: str, name: str, player_id: str, lang: str | None = None
     ) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
 
         clean_name = name.strip()
         if not clean_name:
-            raise ValueError("Имя игрока не может быть пустым")
+            msg = get_messages(lang or room.lang)
+            raise ValueError(msg.player_name_empty)
 
         pid = player_id.strip()
+        msg = get_messages(lang or room.lang)
         for player in room.players:
             if player.id == pid and player.name == clean_name[:32]:
                 if player.presence == PresenceStatus.KICKED:
-                    raise ValueError("Вход в комнату для этого ника закрыт")
+                    raise ValueError(msg.nickname_blocked)
                 player.presence = PresenceStatus.ONLINE
                 return room, player
 
-        raise ValueError("Сессия не найдена. Проверьте ник или войдите как новый игрок.")
+        raise ValueError(msg.session_not_found)
 
     def mark_disconnected(self, room_code: str, player_id: str) -> GameRoom | None:
         room = self.get_room(room_code)
@@ -174,43 +200,50 @@ class RoomManager:
         return room
 
     def kick_player(
-        self, room_code: str, requester_id: str, target_id: str
+        self,
+        room_code: str,
+        requester_id: str,
+        target_id: str,
+        lang: str | None = None,
     ) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
+        msg = get_messages(lang or room.lang)
         host = next((p for p in room.players if p.is_host), None)
         if host is None or host.id != requester_id:
-            raise ValueError("Только хост может исключить игрока")
+            raise ValueError(msg.only_host_can_action)
         if target_id == requester_id:
-            raise ValueError("Нельзя исключить себя")
+            raise ValueError(msg.cannot_kick_self)
         target = next((p for p in room.players if p.id == target_id), None)
         if target is None:
-            raise ValueError("Игрок не найден")
+            raise ValueError(msg.player_not_found)
         target.presence = PresenceStatus.KICKED
         if room.active_vote:
             room.active_vote = None
         return room
 
-    def start_vote(self, room_code: str, requester_id: str) -> GameRoom:
+    def start_vote(self, room_code: str, requester_id: str, lang: str | None = None) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
+        msg = get_messages(lang or room.lang)
         if room.status != RoomStatus.IN_GAME:
-            raise ValueError("Голосование доступно только во время игры")
+            raise ValueError(msg.vote_not_available)
         host = next((p for p in room.players if p.is_host), None)
         if host is None or host.id != requester_id:
-            raise ValueError("Только хост может начать голосование")
+            raise ValueError(msg.only_host_can_action)
         if room.active_vote is not None:
-            raise ValueError("Голосование уже идет")
-
+            raise ValueError(msg.vote_not_available)
         candidates = [
             p.id
             for p in room.players
             if not p.is_observer and p.presence != PresenceStatus.KICKED
         ]
         if len(candidates) < 2:
-            raise ValueError("Недостаточно игроков для голосования")
+            raise ValueError(msg.min_2_players_needed)
 
         target_id = candidates[0]
         eligible = [
@@ -221,7 +254,7 @@ class RoomManager:
             and not p.is_observer
         ]
         if len(eligible) == 0:
-            raise ValueError("Нет игроков, которые могут голосовать")
+            raise ValueError(msg.no_voting_players)
 
         room.active_vote = ActiveVote(
             candidates=candidates,
@@ -233,21 +266,27 @@ class RoomManager:
         return room
 
     def cast_vote(
-        self, room_code: str, voter_id: str, choice: str
+        self,
+        room_code: str,
+        voter_id: str,
+        choice: str,
+        lang: str | None = None,
     ) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
+        msg = get_messages(lang or room.lang)
         vote = room.active_vote
         if vote is None:
-            raise ValueError("Сейчас нет голосования")
+            raise ValueError(msg.vote_not_available)
         if voter_id not in vote.eligible_voter_ids:
-            raise ValueError("Вы не участвуете в этом голосовании")
+            raise ValueError(msg.not_eligible_voter)
         target_id = vote.candidates[vote.current_index]
         if voter_id == target_id:
-            raise ValueError("Цель голосования не голосует")
+            raise ValueError(msg.cannot_vote_for_target)
         if choice not in ("yes", "no"):
-            raise ValueError("Некорректный голос")
+            raise ValueError(msg.invalid_vote_choice)
         vote.votes[voter_id] = cast(Literal["yes", "no"], choice)
         if len(vote.votes) >= len(vote.eligible_voter_ids):
             self._advance_vote(room)
@@ -305,12 +344,14 @@ class RoomManager:
 
         room.active_vote = None
 
-    def start_game(self, room_code: str, requester_id: str) -> GameRoom:
+    def start_game(self, room_code: str, requester_id: str, lang: str | None = None) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
+        msg = get_messages(lang or room.lang)
         if room.status != RoomStatus.LOBBY:
-            raise ValueError("Игра уже начата")
+            raise ValueError(msg.game_already_started)
 
         online_players = [
             p
@@ -318,13 +359,13 @@ class RoomManager:
             if p.presence == PresenceStatus.ONLINE and not p.is_observer
         ]
         if len(online_players) < 2:
-            raise ValueError("Нужно минимум 2 игрока в сети")
+            raise ValueError(msg.min_2_players_needed)
 
         host = next((player for player in room.players if player.is_host), None)
         if host is None or host.id != requester_id:
-            raise ValueError("Только хост может начать игру")
+            raise ValueError(msg.only_host_can_action)
         if host.presence != PresenceStatus.ONLINE or host.is_observer:
-            raise ValueError("Хост должен быть в сети")
+            raise ValueError(msg.host_must_be_online)
 
         for p in room.players:
             p.is_observer = False
@@ -332,7 +373,7 @@ class RoomManager:
         count = len(room.players)
         for key in STAT_KEYS:
             if count > len(self._pools[key]):
-                raise ValueError("Недостаточно карточек в колоде")
+                raise ValueError(msg.deck_too_small)
 
         samples = {key: random.sample(self._pools[key], count) for key in STAT_KEYS}
 
@@ -345,15 +386,19 @@ class RoomManager:
         room.active_vote = None
         return room
 
-    def reveal_stat(self, room_code: str, player_id: str, stat_name: str) -> GameRoom:
+    def reveal_stat(
+        self, room_code: str, player_id: str, stat_name: str, lang: str | None = None
+    ) -> GameRoom:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            msg = get_messages(lang or self._default_lang)
+            raise ValueError(msg.room_not_found)
+        msg = get_messages(lang or room.lang)
         if stat_name not in STAT_KEY_SET:
-            raise ValueError(f"Неизвестная характеристика: {stat_name}")
+            raise ValueError(msg.unknown_stat)
         player = next((p for p in room.players if p.id == player_id), None)
         if player is None:
-            raise ValueError("Игрок не найден")
+            raise ValueError(msg.player_not_found)
         if stat_name not in player.revealed_stats:
             player.revealed_stats.append(cast(StatName, stat_name))
         return room
@@ -361,7 +406,7 @@ class RoomManager:
     def build_room_view_for_player(self, room_code: str, viewer_id: str) -> dict:
         room = self.get_room(room_code)
         if room is None:
-            raise ValueError("Комната не найдена")
+            raise ValueError("Room not found")
 
         payload = room.model_dump()
         for player_payload in payload["players"]:
@@ -402,11 +447,11 @@ class RoomManager:
     @staticmethod
     def _load_data(path: Path) -> list[str]:
         if not path.exists():
-            raise FileNotFoundError(f"Файл данных не найден: {path}")
+            raise FileNotFoundError(f"Data file not found: {path}")
         with path.open("r", encoding="utf-8") as file:
             data = json.load(file)
         if not isinstance(data, list) or len(data) == 0:
-            raise ValueError(f"Ожидался непустой JSON-массив строк в {path}")
+            raise ValueError(f"Expected a non-empty JSON array of strings in {path}")
         return [str(item) for item in data]
 
     def _generate_unique_room_code(self) -> str:
