@@ -7,13 +7,14 @@ from typing import DefaultDict
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
+from .api import router, set_room_manager
 from .models import CreateRoomResponse
 from .room_manager import RoomManager
 
-# Connection rate limiting
 _connection_times: dict[str, float] = {}
-RATE_LIMIT_WINDOW = 10.0  # seconds
-RATE_LIMIT_CONNECTIONS = 30  # max reconnects per IP per window
+RATE_LIMIT_WINDOW = 10.0
+RATE_LIMIT_CONNECTIONS = 30
+
 
 def _check_rate_limit(ip: str) -> bool:
     now = time.monotonic()
@@ -27,6 +28,10 @@ def _check_rate_limit(ip: str) -> bool:
 app = FastAPI(title="Bunker API", version="0.1.0")
 room_manager = RoomManager()
 connection_player_ids: dict[WebSocket, str] = {}
+
+app.include_router(router)
+set_room_manager(room_manager)
+
 
 class WebSocketManager:
     def __init__(self) -> None:
@@ -59,24 +64,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-@app.get("/")
-async def root() -> dict[str, str]:
-    return {"message": "bunker api", "version": "0.1.0"}
-
-
-@app.get("/api/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.post("/api/create_room", response_model=CreateRoomResponse)
-async def create_room() -> CreateRoomResponse:
-    room = room_manager.create_room()
-    return CreateRoomResponse(room_code=room.room_code)
-
-
-WS_PING_TIMEOUT = 3600.0  # client considered dead after 1h of silence
+WS_PING_TIMEOUT = 3600.0
 
 
 @app.websocket("/ws")
@@ -142,7 +130,6 @@ async def game_socket(websocket: WebSocket) -> None:
                     websocket.receive_json(), timeout=WS_PING_TIMEOUT
                 )
             except asyncio.TimeoutError:
-                # client silent for too long, disconnect
                 break
 
             action = message.get("action")
@@ -154,7 +141,7 @@ async def game_socket(websocket: WebSocket) -> None:
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                continue
+                    continue
 
             if action == "reveal_stat":
                 stat_name = str(message.get("stat_name", ""))
@@ -163,7 +150,7 @@ async def game_socket(websocket: WebSocket) -> None:
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                continue
+                    continue
 
             if action == "leave_room":
                 room_manager.mark_left(room_code, player_id)
@@ -182,7 +169,7 @@ async def game_socket(websocket: WebSocket) -> None:
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                continue
+                    continue
 
             if action == "start_vote":
                 try:
@@ -190,7 +177,7 @@ async def game_socket(websocket: WebSocket) -> None:
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                continue
+                    continue
 
             if action == "cast_vote":
                 choice = str(message.get("vote", "")).lower()
@@ -199,7 +186,7 @@ async def game_socket(websocket: WebSocket) -> None:
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                continue
+                    continue
 
             await websocket.send_json({"event": "error", "message": "Unknown action"})
 
