@@ -2,10 +2,7 @@ name: Test on commit
 
 on:
   push:
-    branches:
-      - main
-      - dev
-      - dark-night
+    branches: [main, dev, dark-night]
     paths:
       - "backend/app/**/*.py"
       - "backend/tests/**/*.py"
@@ -27,11 +24,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
       - name: Install dependencies
         working-directory: ./backend
-        run: |
-          pip install --no-cache-dir -r requirements.txt
-          pip install --no-cache-dir pytest pytest-asyncio httpx pydantic
+        run: pip install --no-cache-dir -r requirements.txt
 
       - name: Run tests
         working-directory: ./backend
