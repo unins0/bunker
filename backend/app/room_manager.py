@@ -80,7 +80,7 @@ class RoomManager:
     ) -> tuple[GameRoom, PublicPlayer]:
         room = self.get_room(room_code)
         if room is None:
-            msg = get_messages(lang or room.lang)
+            msg = get_messages(lang or self._default_lang)
             raise ValueError(msg.room_not_found)
 
         clean_name = name.strip()
