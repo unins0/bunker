@@ -1,0 +1,43 @@
+name: Test on commit
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+      - dark-night
+    paths:
+      - "backend/app/**/*.py"
+      - "backend/tests/**/*.py"
+      - "backend/requirements.txt"
+      - "backend/pytest.ini"
+  pull_request:
+    paths:
+      - "backend/app/**/*.py"
+      - "backend/tests/**/*.py"
+      - "backend/requirements.txt"
+      - "backend/pytest.ini"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: cachyos
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        working-directory: ./backend
+        run: |
+          pip install --no-cache-dir -r requirements.txt
+          pip install --no-cache-dir pytest pytest-asyncio httpx pydantic
+
+      - name: Run tests
+        working-directory: ./backend
+        run: pytest --tb=short -v
