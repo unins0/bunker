@@ -408,7 +408,7 @@ class RoomManager:
         if room is None:
             raise ValueError("Room not found")
 
-        payload = room.model_dump()
+        payload = room.model_dump(mode="json")
         for player_payload in payload["players"]:
             is_self = player_payload["id"] == viewer_id
             stats = player_payload.get("stats")
