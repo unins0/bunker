@@ -54,6 +54,7 @@ class ActiveVote(BaseModel):
 
 class GameRoom(BaseModel):
     room_code: str = Field(min_length=5, max_length=5)
+    lang: str = Field(default="ru", max_length=2)
     status: RoomStatus = RoomStatus.LOBBY
     players: list[PublicPlayer] = Field(default_factory=list)
     active_vote: ActiveVote | None = None

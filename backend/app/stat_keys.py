@@ -68,10 +68,12 @@ def get_data_dir() -> Path:
     return data_dir
 
 
-def get_stat_file(key: str) -> str:
+def get_stat_file(key: str, lang: str = "en") -> str:
     """Return filesystem path for a stat file given its key."""
     if key not in STAT_KEY_SET:
-        raise ValueError(f"unknown stat key: {key!r}")
+        from .i18n import get_messages
+        msg = get_messages(lang)
+        raise ValueError(msg.unknown_stat_key)
     filename = DATA_FILES[key]
     return str(get_data_dir() / filename)
 

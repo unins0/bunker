@@ -8,6 +8,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api import router, set_room_manager
+from .i18n import DEFAULT_LANG, get_messages
 from .models import CreateRoomResponse
 from .room_manager import RoomManager
 
@@ -71,6 +72,7 @@ WS_PING_TIMEOUT = 3600.0
 async def game_socket(websocket: WebSocket) -> None:
     room_code: str | None = None
     joined_player_id: str | None = None
+    lang = DEFAULT_LANG
     try:
         await websocket.accept()
 
@@ -80,7 +82,9 @@ async def game_socket(websocket: WebSocket) -> None:
                 websocket.client, "ip", None
             ) or "unknown"
         if not _check_rate_limit(client_ip):
-            await websocket.send_json({"event": "error", "message": "Too many connections"})
+            await websocket.send_json(
+                {"event": "error", "message": "Too many connections"}
+            )
             await websocket.close()
             return
 
@@ -98,16 +102,19 @@ async def game_socket(websocket: WebSocket) -> None:
         name = str(join_message.get("name", ""))[:32]
         resume_raw = join_message.get("player_id")
         resume_id = str(resume_raw).strip() if resume_raw else ""
+        raw_lang = join_message.get("lang", DEFAULT_LANG)
+        lang = raw_lang if raw_lang in ("en", "ru") else DEFAULT_LANG
 
         room = room_manager.get_room(join_room_code)
         if room is None:
-            await websocket.send_json({"event": "error", "message": "Room not found"})
+            msg = get_messages(lang)
+            await websocket.send_json({"event": "error", "message": msg.room_not_found})
             await websocket.close()
             return
 
         try:
             room, player = room_manager.join_or_resume(
-                join_room_code, name, resume_id or None
+                join_room_code, name, resume_id or None, lang
             )
         except ValueError as error:
             await websocket.send_json({"event": "error", "message": str(error)})
@@ -137,20 +144,20 @@ async def game_socket(websocket: WebSocket) -> None:
 
             if action == "start_game":
                 try:
-                    room_manager.start_game(room_code, player_id)
+                    room_manager.start_game(room_code, player_id, lang)
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                    continue
+                continue
 
             if action == "reveal_stat":
                 stat_name = str(message.get("stat_name", ""))
                 try:
-                    room_manager.reveal_stat(room_code, player_id, stat_name)
+                    room_manager.reveal_stat(room_code, player_id, stat_name, lang)
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                    continue
+                continue
 
             if action == "leave_room":
                 room_manager.mark_left(room_code, player_id)
@@ -164,29 +171,29 @@ async def game_socket(websocket: WebSocket) -> None:
                 target_raw = message.get("target_id")
                 target_id = str(target_raw).strip() if target_raw else ""
                 try:
-                    room_manager.kick_player(room_code, player_id, target_id)
+                    room_manager.kick_player(room_code, player_id, target_id, lang)
                     await close_connections_for_player(room_code, target_id)
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                    continue
+                continue
 
             if action == "start_vote":
                 try:
-                    room_manager.start_vote(room_code, player_id)
+                    room_manager.start_vote(room_code, player_id, lang)
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                    continue
+                continue
 
             if action == "cast_vote":
                 choice = str(message.get("vote", "")).lower()
                 try:
-                    room_manager.cast_vote(room_code, player_id, choice)
+                    room_manager.cast_vote(room_code, player_id, choice, lang)
                     await broadcast_personalized_room_state(room_code)
                 except ValueError as error:
                     await websocket.send_json({"event": "error", "message": str(error)})
-                    continue
+                continue
 
             await websocket.send_json({"event": "error", "message": "Unknown action"})
 
